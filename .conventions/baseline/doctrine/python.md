@@ -26,21 +26,26 @@ one table is one stance, as [RUST-LINT-1](rust.md#lints) is for clippy.
 
 **PY-LINT-3 — a suppression names its code and its reason, and an unused one fails.** `# noqa:
 BLE001 — boundary converts to a step result`, never a bare `# noqa`; `# type: ignore[attr-defined]`
-with a reason, never a bare `# type: ignore`. `PGH003`, `PGH004` and `RUF100` enforce the shape;
-mypy's `warn_unused_ignores` and `enable_error_code = ["ignore-without-code"]` enforce it for type
-ignores. *Why:* [tenet 6](tenets.md) — a suppression is a reviewed exception. An unused one is
-worse than none: it reads as a known problem that no longer exists.
+(or, under basedpyright, `# pyright: ignore[reportAttributeAccessIssue]`) with a reason, never a
+bare `# type: ignore`. `PGH003`, `PGH004` and `RUF100` enforce the shape; for type ignores, mypy's
+`warn_unused_ignores` and `enable_error_code = ["ignore-without-code"]` enforce it, or
+basedpyright's `enableTypeIgnoreComments = false` (only `# pyright: ignore[rule]` counts) with
+`reportIgnoreCommentWithoutRule` and `reportUnnecessaryTypeIgnoreComment` at `"error"`. *Why:*
+[tenet 6](tenets.md) — a suppression is a reviewed exception. An unused one is worse than none: it
+reads as a known problem that no longer exists.
 
 ## Types
 
-**PY-TYPE-1 — published packages pass `mypy --strict` in CI.** Hand-written code in a package
-published to PyPI is checked with `strict = true`. Tests may relax only the untyped-definition
-checks. *Why:* type hints are a promise to callers, and a checker that does not run in CI promises
-nothing.
+**PY-TYPE-1 — published packages pass a strict static type check in CI.** Hand-written code in a
+package published to PyPI is checked with `mypy --strict` (`strict = true`), or with basedpyright at
+`typeCheckingMode = "recommended"` or stricter (`"all"`). Tests may relax only the
+untyped-definition checks. *Why:* type hints are a promise to callers, and a checker that does not
+run in CI promises nothing. Either checker keeps that promise; basedpyright also understands
+pydantic through `dataclass_transform`, with no plugin.
 
 **PY-TYPE-2 — a native module's stub is checked against the module.** The `.pyi` for a compiled
 extension (tasker-py's `_tasker_core.pyi`) is generated from the Rust bindings or verified against
-the built module (`python -m mypy.stubtest`) in CI. *Why:* [tenet 5](tenets.md). `mypy --strict`
+the built module (`python -m mypy.stubtest`) in CI. *Why:* [tenet 5](tenets.md). The strict check
 checks every caller against the stub; a stub that drifts from the `#[pyfunction]`s makes the type
 check confidently wrong.
 
@@ -84,9 +89,9 @@ hand-written layer on top is no longer type-checked against it.
 ## Versions
 
 **PY-VER-1 — one Python floor, stated once.** `requires-python` names a supported CPython, and
-ruff's `target-version` and mypy's `python_version` equal that floor. *Why:* three settings that
-must agree, and drift between them means the linter rewrites code into syntax the floor cannot run
-(or holds back syntax it can).
+ruff's `target-version` and the type checker's floor (mypy's `python_version`, or basedpyright's
+`pythonVersion`) equal that floor. *Why:* three settings that must agree, and drift between them
+means the linter rewrites code into syntax the floor cannot run (or holds back syntax it can).
 
 The floor is **3.11**, the value of `target-version` in [`../python/ruff.toml`](../python/ruff.toml).
 *Why 3.11:* 3.10 reaches end of life in October 2026, so a 3.10 floor promises support CPython no
