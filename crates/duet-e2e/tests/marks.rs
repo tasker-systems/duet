@@ -450,6 +450,36 @@ fn marks_work_on_a_bare_stem_and_in_a_project_with_nothing_else_running() {
     );
 }
 
+/// In a project, a stream is never written through a symbolic link anywhere under the project's
+/// root, as the journal's writer refuses one: a take's directory linked out of the project is
+/// refused, and nothing is written where it leads.
+#[cfg(unix)]
+#[test]
+fn in_a_project_a_stream_is_never_written_through_a_link() {
+    let dir = scratch("marks-link");
+    let take = tones(&dir, "idea.wav", [60, 62, 64]);
+    ok(&duet(&dir, &["init", "porch"]), "init");
+    let root = dir.join("porch");
+    ok(
+        &duet(&root, &["take", "add", s(&take), "--name", "idea"]),
+        "take add",
+    );
+    let outside = dir.join("outside");
+    std::fs::rename(root.join("takes/idea"), &outside).unwrap();
+    std::os::unix::fs::symlink(&outside, root.join("takes/idea")).unwrap();
+    let out = owner(&root, &["mark", "idea", "0.2", "0.8", "through a link"]);
+    assert!(!out.status.success(), "a mark through a link is refused");
+    assert!(
+        stderr(&out).contains("is a symbolic link"),
+        "{}",
+        stderr(&out)
+    );
+    assert!(
+        !outside.join("idea.marks.duet.jsonl").exists(),
+        "nothing is written where the link leads"
+    );
+}
+
 /// `no-mark-changes-the-material-unasked`, negative face: marking, replying, moving and reading
 /// marks in a project changes no file but the take's marks stream: not the take, its reading, its
 /// notes or score, the project's document, or the journal.

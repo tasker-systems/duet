@@ -17,7 +17,8 @@
 //! - **An append cannot lose a line.** Each one is a step under an exclusive lock on the stream's
 //!   own file, as the journal's writer appends: cut a torn last line, write the head if the file
 //!   is new, check the line against what the file holds, write it with one write, and
-//!   `fdatasync`. Nothing already in the file is rewritten.
+//!   `fdatasync`. Nothing already in the file is rewritten. In a project, a link anywhere between
+//!   the root and the stream is refused, as the journal's writer refuses one.
 //! - **Nothing is journalled, and nothing else is written.** A mark is talk about the material,
 //!   not a document an action writes: no take, reading or note is read into or changed, and the
 //!   journal records no `doc.written` for the stream (the ruling: marks are not journal events).
@@ -137,6 +138,16 @@ struct Target {
     /// Its marks stream.
     stream: PathBuf,
     readings: Readings,
+}
+
+impl Readings {
+    /// The project's root, for a project's take.
+    fn root(&self) -> Option<&Path> {
+        match self {
+            Self::Project(take) => Some(&take.root),
+            Self::Stem(_) => None,
+        }
+    }
 }
 
 /// Where a take's readings are found by their labels.
@@ -380,12 +391,7 @@ fn append(
 ) -> Result<Record> {
     let path = &target.stream;
     let io = || path.display().to_string();
-    if fs::symlink_metadata(path).is_ok_and(|m| m.file_type().is_symlink()) {
-        bail!(
-            "{} is a symbolic link: a marks stream is a file of its own, never written through a link",
-            path.display()
-        );
-    }
+    no_link(target.readings.root(), path)?;
     if let Some(dir) = path.parent()
         && !dir.as_os_str().is_empty()
     {
@@ -439,6 +445,40 @@ fn append(
             .with_context(|| dir.display().to_string())?;
     }
     Ok(record)
+}
+
+/// Refuses `path` when it is a symbolic link, or, in a project, when any directory between the
+/// project's root and it is one, as the journal's writer refuses: a stream a project holds, or a
+/// link committed in its place, never leads a write out of the project. What does not exist yet
+/// is made by the append.
+fn no_link(root: Option<&Path>, path: &Path) -> Result<()> {
+    let link = |here: &Path| -> Result<bool> {
+        match fs::symlink_metadata(here) {
+            Ok(meta) => Ok(meta.file_type().is_symlink()),
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(false),
+            Err(e) => Err(e).with_context(|| here.display().to_string()),
+        }
+    };
+    let refuse = |here: &Path| {
+        anyhow::anyhow!(
+            "{} is a symbolic link: a marks stream is never written through a link",
+            here.display()
+        )
+    };
+    if let Some(rest) = root.and_then(|root| path.strip_prefix(root).ok().map(|rest| (root, rest)))
+    {
+        let (root, rest) = rest;
+        let mut here = root.to_path_buf();
+        for part in rest.components() {
+            here.push(part);
+            if link(&here)? {
+                return Err(refuse(&here));
+            }
+        }
+    } else if link(path)? {
+        return Err(refuse(path));
+    }
+    Ok(())
 }
 
 /// Refuses a new anchor on a stream made against another take.
