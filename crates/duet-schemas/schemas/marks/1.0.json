@@ -1,0 +1,300 @@
+{
+  "$defs": {
+    "Asks": {
+      "additionalProperties": false,
+      "description": "What a mark that wants an answer asks: whom, which answers it offers, and what to hear first.\nWhether it is answered is read from its thread.",
+      "properties": {
+        "clips": {
+          "description": "What to hear before answering, if anything.",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "options": {
+          "description": "The answers it offers, if any.",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "to": {
+          "$ref": "#/$defs/Party",
+          "description": "Whom it asks, if one party."
+        }
+      },
+      "type": "object"
+    },
+    "At": {
+      "description": "A UTC time to the millisecond, such as 2026-11-17T15:04:05.123Z.",
+      "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}\\.[0-9]{3}Z$",
+      "type": "string"
+    },
+    "DocDigest": {
+      "description": "The 64-bit FNV-1a of the document's body as compact JSON, as 16 lowercase hex digits.",
+      "pattern": "^[0-9a-f]{16}$",
+      "type": "string"
+    },
+    "Id": {
+      "description": "A UUIDv7, lowercase and hyphenated.",
+      "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$",
+      "type": "string"
+    },
+    "MarksHead": {
+      "additionalProperties": false,
+      "description": "`marks` 1.0's first line holds the head: the take the marks are about.",
+      "properties": {
+        "digest": {
+          "$ref": "#/$defs/TakeDigest",
+          "description": "The take's digest when the stream was made: the SHA-256 of its decoded samples."
+        },
+        "take": {
+          "description": "The take's name: its name in the project, or its file's name outside one.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "take",
+        "digest"
+      ],
+      "type": "object"
+    },
+    "NoteRef": {
+      "additionalProperties": false,
+      "description": "A note a mark is about, in the comp's note grammar (the variants-and-comps design, question 4):\nthe reading it is in, a frame in its held part, and the key the reading gave it.",
+      "properties": {
+        "at": {
+          "description": "A frame in the note's held part, in the analysis's frames.",
+          "format": "uint64",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "key": {
+          "description": "The MIDI key the reading gave the note: the key as heard.",
+          "format": "uint8",
+          "maximum": 127,
+          "minimum": 0,
+          "type": "integer"
+        },
+        "variant": {
+          "description": "The reading's label.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "variant",
+        "at",
+        "key"
+      ],
+      "type": "object"
+    },
+    "Party": {
+      "description": "Which party an ask is for.",
+      "enum": [
+        "owner",
+        "claude"
+      ],
+      "type": "string"
+    },
+    "ReadingRef": {
+      "additionalProperties": false,
+      "description": "The reading a mark is about: its label, and its digest when the mark was made.",
+      "properties": {
+        "digest": {
+          "$ref": "#/$defs/DocDigest",
+          "description": "The 64-bit FNV-1a of the reading (the analysis's `reading`) as compact JSON, as a comp's\nvariant names the reading it was made against."
+        },
+        "label": {
+          "description": "The reading's label: its reader, as a take's readings are named\n(`takes/<take>/<take>.<label>.capture.duet`).",
+          "type": "string"
+        }
+      },
+      "required": [
+        "label",
+        "digest"
+      ],
+      "type": "object"
+    },
+    "Record": {
+      "description": "One line after the head, named by its `kind`.",
+      "oneOf": [
+        {
+          "additionalProperties": false,
+          "description": "A span of the take, pointed at, and what is said about it.",
+          "properties": {
+            "asks": {
+              "$ref": "#/$defs/Asks",
+              "description": "What it asks, when it wants an answer."
+            },
+            "at": {
+              "$ref": "#/$defs/At",
+              "description": "When it was written."
+            },
+            "by": {
+              "description": "Who wrote it: `owner`, `claude`, `duet`, or what `DUET_ACTOR` names.",
+              "type": "string"
+            },
+            "from": {
+              "description": "Where the span starts, in seconds from the start of the take.",
+              "format": "double",
+              "minimum": 0.0,
+              "type": "number"
+            },
+            "id": {
+              "$ref": "#/$defs/Id",
+              "description": "The mark's own id: what a reply or a move names."
+            },
+            "kind": {
+              "const": "mark",
+              "type": "string"
+            },
+            "note": {
+              "$ref": "#/$defs/NoteRef",
+              "description": "The note it is about, if it is about one."
+            },
+            "reading": {
+              "$ref": "#/$defs/ReadingRef",
+              "description": "The reading it is about, if it is about one."
+            },
+            "said": {
+              "description": "What is said about the span.",
+              "type": "string"
+            },
+            "to": {
+              "description": "Where it ends, in seconds from the start of the take: after `from`.",
+              "format": "double",
+              "type": "number"
+            }
+          },
+          "required": [
+            "kind",
+            "id",
+            "at",
+            "by",
+            "from",
+            "to"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "An answer to a mark, or to its thread.",
+          "properties": {
+            "at": {
+              "$ref": "#/$defs/At"
+            },
+            "by": {
+              "type": "string"
+            },
+            "id": {
+              "$ref": "#/$defs/Id"
+            },
+            "kind": {
+              "const": "reply",
+              "type": "string"
+            },
+            "mark": {
+              "$ref": "#/$defs/Id",
+              "description": "The mark it answers."
+            },
+            "said": {
+              "description": "What is said.",
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind",
+            "id",
+            "at",
+            "by",
+            "mark",
+            "said"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "A mark's span moved. The span it replaced stays in the stream: the mark's own, or the move\nbefore this one.",
+          "properties": {
+            "at": {
+              "$ref": "#/$defs/At"
+            },
+            "by": {
+              "type": "string"
+            },
+            "from": {
+              "description": "Where the span starts now, in seconds from the start of the take.",
+              "format": "double",
+              "minimum": 0.0,
+              "type": "number"
+            },
+            "id": {
+              "$ref": "#/$defs/Id"
+            },
+            "kind": {
+              "const": "move",
+              "type": "string"
+            },
+            "mark": {
+              "$ref": "#/$defs/Id",
+              "description": "The mark whose span it moves."
+            },
+            "said": {
+              "description": "Why, if it says.",
+              "type": "string"
+            },
+            "to": {
+              "description": "Where it ends now: after `from`.",
+              "format": "double",
+              "type": "number"
+            }
+          },
+          "required": [
+            "kind",
+            "id",
+            "at",
+            "by",
+            "mark",
+            "from",
+            "to"
+          ],
+          "type": "object"
+        }
+      ]
+    },
+    "TakeDigest": {
+      "description": "The SHA-256 of a take's decoded samples: the bytes `duet-take-1`, the rate as a little-endian u32, the channel count as a little-endian u16, then every sample, interleaved, as the little-endian bits of its f32.",
+      "pattern": "^sha256:[0-9a-f]{64}$",
+      "type": "string"
+    }
+  },
+  "$id": "https://raw.githubusercontent.com/tasker-systems/duet/main/crates/duet-schemas/schemas/marks/1.0.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "description": "The first line of a .duet.jsonl stream of kind marks, at schema version 1.0.",
+  "properties": {
+    "$schema": {
+      "const": "https://raw.githubusercontent.com/tasker-systems/duet/main/crates/duet-schemas/schemas/marks/1.0.json"
+    },
+    "duet": {
+      "$ref": "https://raw.githubusercontent.com/tasker-systems/duet/main/crates/duet-schemas/schemas/envelope/1.0.json",
+      "properties": {
+        "kind": {
+          "const": "marks"
+        },
+        "version": {
+          "const": "1.0"
+        }
+      }
+    },
+    "head": {
+      "$ref": "#/$defs/MarksHead"
+    }
+  },
+  "required": [
+    "duet",
+    "head"
+  ],
+  "title": "duet marks 1.0",
+  "type": "object"
+}

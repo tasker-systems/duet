@@ -27,7 +27,7 @@ use duet_actions::project::{InitInput, ProjectCommand};
 use duet_actions::song::SongCommand;
 use duet_actions::take::TakeCommand;
 use duet_actions::{Context, Project, abc, actor, capture, convert, drums, fresh_id, part, play};
-use duet_actions::{project, record, song, take, view};
+use duet_actions::{marks, project, record, song, take, view};
 use duet_bus::Writer;
 
 /// Compose with an LLM in text both can read, and convert it to and from MIDI.
@@ -101,6 +101,17 @@ enum Command {
     /// placed on the song's bars by it. --calibrate measures the input and output's offset,
     /// which --song applies.
     Record(record::RecordArgs),
+    /// Mark a span of a take and say something about it, so the other party finds it: appended
+    /// to the take's marks stream (takes/TAKE/TAKE.marks.duet.jsonl, or STEM.marks.duet.jsonl),
+    /// with the take's digest and, with --reading or --note, the reading's. Prints the mark's id.
+    Mark(marks::MarkInput),
+    /// Read a take's marks, each with its replies and moves in order, and say what has changed
+    /// since each was made: the take, or the reading it is about.
+    Marks(marks::ListInput),
+    /// Answer a mark, in its thread. Prints the reply's id.
+    Reply(marks::ReplyInput),
+    /// Move a mark's span. The span it replaces stays in the stream. Prints the move's id.
+    Move(marks::MoveInput),
     /// Show duet's configuration: where its duet.toml files are, and what they set.
     #[command(subcommand)]
     Config(ConfigCommand),
@@ -132,6 +143,10 @@ fn run(cli: Cli, dirs: &Dirs, project: Option<Project>) -> Result<()> {
             | Command::Song(_)
             | Command::Take(_)
             | Command::Record(_)
+            | Command::Mark(_)
+            | Command::Marks(_)
+            | Command::Reply(_)
+            | Command::Move(_)
             | Command::Config(_)
             | Command::Journal(_)
     );
@@ -159,6 +174,10 @@ fn run(cli: Cli, dirs: &Dirs, project: Option<Project>) -> Result<()> {
         Command::Capture(command) => capture::run(&ctx, command),
         Command::Play(args) => play::run(&ctx, args),
         Command::Record(args) => record::run(&ctx, args),
+        Command::Mark(input) => marks::mark(&ctx, input),
+        Command::Marks(input) => marks::list(&ctx, input),
+        Command::Reply(input) => marks::reply(&ctx, input),
+        Command::Move(input) => marks::move_mark(&ctx, input),
         Command::View(args) => view::run_view(&ctx, args),
         Command::Apply(args) => view::run_apply(&ctx, args),
         Command::Config(ConfigCommand::Path) => stdout(&config::describe_paths(dirs)),

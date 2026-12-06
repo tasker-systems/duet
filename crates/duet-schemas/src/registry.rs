@@ -6,6 +6,7 @@ use duet_dsp::PerformanceHead;
 use serde_json::Value;
 
 use crate::journal::{IndexHead, JournalHead};
+use crate::marks::MarksHead;
 use crate::part::PartBody;
 use crate::project::Project;
 use crate::schema::{document_schema, envelope_schema, stream_schema};
@@ -64,6 +65,7 @@ pub const KINDS: &[KindInfo] = &[
     stream::<PerformanceHead>(),
     stream::<JournalHead>(),
     stream::<IndexHead>(),
+    stream::<MarksHead>(),
 ];
 
 /// The envelope's schema, as a [`KindInfo`] whose name is [`ENVELOPE`](crate::ENVELOPE). It is

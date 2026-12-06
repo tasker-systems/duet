@@ -21,6 +21,15 @@ that section is ruled. Everything else here stands as ruled.
 choices`, and the reader `chosen`. The owner renamed them when ruling on it. The file and every
 name in it now use "comp".
 
+**Amended 2026-11-29: the per-note marks are renamed corrections.** **Ruled (owner, 2026-11-29,
+temper `01a22828-ddc1-71cc-aff1-3ea74f156cfd`, ruling 4):** "mark" means one thing in duet, a pointer
+at a span of a take that carries talk (`duet mark` and a take's marks stream). The comp's per-note
+`keep`, `key`, `drop` and `fold` entries take another name. Its working name is **corrections**,
+which the owner confirms when this text changes: the comp's `marks` field is `corrections`, an
+entry's `mark` is `correction`, and `duet comp mark` is `duet comp correct`. A comp entry may cite a
+mark's id. Nothing of the comp is built, so only this text changes. A quote of the transformations
+task keeps its own word, "marks".
+
 **Builds on:**
 - [duet documents](2026-11-15-duet-documents-design.md): the envelope, kinds, the version policy,
   the views, and the FNV-1a digest in a view's header.
@@ -31,7 +40,7 @@ name in it now use "comp".
 - The decision "Intent is recorded beside the capture, never over it" (temper
   `01a1e524-486a-77dd-ac84-de2e665729dc`, with its "Clarified" section).
 - The transformations task's "Ruled" section (temper `01a1df08-2b63-7658-8812-7823c97c6147`):
-  per-note keep-or-correct marks.
+  per-note keep-or-correct marks, here called **corrections**.
 - The held-approach build task (temper `01a1e77f-02fb-73bc-8c08-e1c3243db9a0`), being built in
   parallel. It takes `capture-analysis` 1.11 and adds a pass, which this design names and does not
   touch.
@@ -54,9 +63,9 @@ name in it now use "comp".
 2. **The annotation lives in the body, not the envelope.** It holds the take's audio digest with
    its rate and length, since the filename is never authoritative; the reader, as `reader` does
    today, thresholds included; and the passes that ran, in order.
-3. **One way to state intent: a new `comp` kind, 1.0.** It holds span picks and the
-   transformations task's per-note keep-or-correct marks. Applying it writes a new reading that
-   states every change. The variants stay untouched.
+3. **One way to state intent: a new `comp` kind, 1.0.** It holds span picks and the transformations
+   task's per-note keep-or-correct **corrections**. Applying it writes a new reading that states
+   every change. The variants stay untouched.
 4. **The score comes from the applied comp:** a base variant (the HMM by default) plus the
    picked spans. An unpicked moment takes the base, and that is stated.
 5. **The workbench:** the review sheet's verdicts write comp entries, the session record logs the
@@ -72,7 +81,7 @@ with per-note touch-ups, as an engineer comps a vocal from several takes.
 |---|---|
 | the kind | `comp` 1.0 |
 | one stretch taken from a variant | a **pick**, stored as a span |
-| the commands | `duet comp new`, `pick`, `mark`, `unset`, `apply` |
+| the commands | `duet comp new`, `pick`, `correct`, `unset`, `apply` |
 | the reading `apply` writes | the **comped reading**, whose reader is `comped` |
 | the reading's field stating what was applied | `comp` |
 | the view | `comp v1` |
@@ -96,11 +105,11 @@ placement are [songs and composition](2026-11-17-songs-and-composition-design.md
   Each reading is still one take's, named by its take, reader and passes.
 - **Seams and whole notes** (§3, ruling 3): a span's edges are still seams, and a span still takes
   whole notes. Nothing is shortened or lengthened.
-- **Marks** (§4, ruling 4): a mark still names a note by its variant, a frame in its held part (in
-  that variant's own take) and its heard key.
+- **Corrections** (§4, ruling 4): a correction still names a note by its variant, a frame in its
+  held part (in that variant's own take) and its heard key.
 - **Re-reads refused loudly,** and `--recheck` (§5, ruling 5): unchanged, per variant.
-- **Keys and drops stay marks** (ruling 9), the workbench's entries (§8), and the views' split: spans
-  in the comp view, marks in the notes view (§7, ruling 6).
+- **Keys and drops stay corrections** (ruling 9), the workbench's entries (§8), and the views'
+  split: spans in the comp view, corrections in the notes view (§7, ruling 6).
 
 ### What changes
 
@@ -353,8 +362,8 @@ duet-dsp, and its `Kind` impl in duet-schemas, as for every kind.
       { "from": 47496, "to": 78983, "variant": "rules", "at": 50274,
         "said": "the G#3 is a note: \"poor\" moves from G#3 to A#3" }
     ],
-    "marks": [
-      { "variant": "hmm", "at": 328876, "key": 54, "mark": "fold",
+    "corrections": [
+      { "variant": "hmm", "at": 328876, "key": 54, "correction": "fold",
         "said": "a rise traced up to G#3, the real target" }
     ]
   }
@@ -377,54 +386,55 @@ duet-dsp, and its `Kind` impl in duet-schemas, as for every kind.
   reading the base unless told otherwise.
 - **`spans`:** in order of `from`, not overlapping, each edge a frame on the analysis timeline.
   `at` (where it was asked) and `said` (the verdict in the owner's words) are optional.
-- **`marks`:** the transformations task's per-note marks, in order of `at`.
+- **`corrections`:** the transformations task's per-note corrections, in order of `at`.
 
-### How a mark names a note
+### How a correction names a note
 
 **Proposed: by its variant, a frame inside its held part, and the key it was read on.**
 
 - **`variant`:** the variant the note comes from.
 - **`at`:** a frame in the note's held part, `held_from` up to `end`. The writer uses the frame of
   the moment asked at, when it falls in the held part, or else the middle of it.
-- **`key`:** the MIDI key the reading gave the note. It is the key as heard, never a marked one.
+- **`key`:** the MIDI key the reading gave the note. It is the key as heard, never a corrected one.
 - **It finds exactly one note,** of that variant, whose held part holds `at` and whose key is
-  `key`. Anything else is refused, naming the mark and what that variant now reads at `at`.
-- **Stable across re-reading** means: a mark survives any re-read that keeps a note on that key
-  sounding at that moment, which is what a person means by "the F#3 at 14.87". If a re-read moves
-  the note off the moment or onto another key, the mark is refused, never moved to a neighbour.
+  `key`. Anything else is refused, naming the correction and what that variant now reads at `at`.
+- **Stable across re-reading** means: a correction survives any re-read that keeps a note on that
+  key sounding at that moment, which is what a person means by "the F#3 at 14.87". If a re-read
+  moves the note off the moment or onto another key, the correction is refused, never moved to a
+  neighbour.
 
-**Question 4: how a mark names a note.** **Ruled (owner, 2026-11-17): (a), as recommended.**
+**Question 4: how a correction names a note.** **Ruled (owner, 2026-11-17): (a), as recommended.**
 - **Options:**
   - (a) variant, a frame in the held part, and the heard key, as above;
   - (b) the note's index in its variant's reading;
   - (c) an id written into every read note.
 - **Recommendation: (a).** (b) shifts whenever a pass adds or removes a note anywhere earlier, so
-  the held-approach pass alone would move every later mark onto the wrong note. (c) adds a field to
-  every note, and a re-read writes new ids anyway, so it is no more stable than (a) and says less
-  about which note it is.
+  the held-approach pass alone would move every later correction onto the wrong note. (c) adds a
+  field to every note, and a re-read writes new ids anyway, so it is no more stable than (a) and
+  says less about which note it is.
 
-### The marks
+### The corrections
 
 From the transformations task's "Ruled" section, plus one this design adds:
 
-| Mark | JSON | What it marks |
+| Correction | JSON | What it states |
 |---|---|---|
-| `keep` | `{"mark":"keep"}` | the note as heard, residual and all. It states a verdict that would otherwise be silence |
-| `key` | `{"mark":"key","to":58}` | the key the note plays on. A corrected note plays with no bend |
-| `drop` | `{"mark":"drop","parts":["slide","excursions"]}` | residual parts not rendered as bends. Part names are the residual's own fields |
-| `fold` | `{"mark":"fold"}` | **added:** the note folded into the note it reaches, as a held approach |
+| `keep` | `{"correction":"keep"}` | the note as heard, residual and all. It states a verdict that would otherwise be silence |
+| `key` | `{"correction":"key","to":58}` | the key the note plays on. A corrected note plays with no bend |
+| `drop` | `{"correction":"drop","parts":["slide","excursions"]}` | residual parts not rendered as bends. Part names are the residual's own fields |
+| `fold` | `{"correction":"fold"}` | **added:** the note folded into the note it reaches, as a held approach |
 
 - **`fold` is the held-approach ruling's "folding an approach into its target is a stated choice".**
-  The note after the marked one, in the comped reading, becomes one note from the marked note's
-  start, with the target's key, centre and held part. The marked note's frames become part of its
-  attack, and its residual is measured again (they show as an excursion or a slide).
-- **A note may carry several marks** unless they conflict. `keep` with any other mark, two `key`
-  marks, and `fold` with `key` on the same note are each refused by name.
-- **A fold needs the note it reaches.** The next note must start within `MAX_GAP_SECS` of the marked
-  note's end, and in the same span. Otherwise it is refused, naming the gap or the seam.
-- **The take-wide shorthands stay shorthands.** "Snap to key" writes a `key` mark for each
-  suggestion. Accepting every held-approach suggestion writes a `fold` mark for each. Each is stated
-  as written.
+  The note after the corrected one, in the comped reading, becomes one note from the corrected
+  note's start, with the target's key, centre and held part. The corrected note's frames become part
+  of its attack, and its residual is measured again (they show as an excursion or a slide).
+- **A note may carry several corrections** unless they conflict. `keep` with any other correction,
+  two `key` corrections, and `fold` with `key` on the same note are each refused by name.
+- **A fold needs the note it reaches.** The next note must start within `MAX_GAP_SECS` of the
+  corrected note's end, and in the same span. Otherwise it is refused, naming the gap or the seam.
+- **The take-wide shorthands stay shorthands.** "Snap to key" writes a `key` correction for each
+  suggestion. Accepting every held-approach suggestion writes a `fold` correction for each. Each is
+  stated as written.
 
 ## 5. When a variant is read again
 
@@ -438,12 +448,12 @@ The take and the annotation may stay the same while the notes change.
     the take digest.
   - Two match with different readings: refused, naming both files.
   - A reading of another take is never a match, whatever its name.
-- **A variant whose reading digest differs from the stored one** is a re-read. It is refused,
-  naming the label, both digests, and how many spans and marks were made against the old reading.
+- **A variant whose reading digest differs from the stored one** is a re-read. It is refused, naming
+  the label, both digests, and how many spans and corrections were made against the old reading.
   Nothing is written.
 - **`--recheck`** places every entry against the re-read variant instead:
-  - a span whose edges are still seams, and a mark that still finds exactly one note, is applied,
-    and stated as rechecked;
+  - a span whose edges are still seams, and a correction that still finds exactly one note, is
+    applied, and stated as rechecked;
   - an entry that does not place is refused by name, and nothing is written;
   - **no entry is ever dropped.** Removing one is an edit to the comp document, made on purpose.
 
@@ -496,12 +506,12 @@ duet comp apply song.comp.duet wayfaring.hmm.capture.duet wayfaring.rules.captur
   - `spans`: **tiling the whole take**, each `{from, to, variant, picked}`. `picked: false` marks
     where the base was taken because nothing was picked. This is ruling 4, stated in the body;
   - `folds`: each fold, with the two notes as their variant read them;
-  - `marks`: each `keep`, `key` and `drop` mark, by the index of the note it lands on.
-- **Keys and drops stay marks.** A note's `key` stays the key as heard, and its residual stays as
-  measured. The song, the score and a performance render follow the marks. Writing a marked key into
-  `key` would change what `centre` measures (its distance from the key heard), and its range
-  (−50 to 50 cents). That is a change of meaning, so a major.
-- **Ruled (owner, 2026-11-17),** question 9: keys and drops stay marks.
+  - `corrections`: each `keep`, `key` and `drop` correction, by the index of the note it lands on.
+- **Keys and drops stay corrections.** A note's `key` stays the key as heard, and its residual stays
+  as measured. The song, the score and a performance render follow the corrections. Writing a
+  corrected key into `key` would change what `centre` measures (its distance from the key heard),
+  and its range (−50 to 50 cents). That is a change of meaning, so a major.
+- **Ruled (owner, 2026-11-17),** question 9: keys and drops stay corrections.
 
 **The rest of the analysis is the base's:** `events`, `timing`, `key` and `beats`. So a pick never
 moves a bar line or re-estimates the tempo. That is stated.
@@ -516,7 +526,7 @@ are the witness document's over today's readings:
 - `11.952–13.357 s: hmm, picked at 12.03 s`
 - `hmm, the base, where nothing was picked: 10 stretches, 12.8 s of 22.1 s`
 - `14.91 s: F#3 (hmm) folded into the G#3 after it`
-- `12.07 s: A3 (hmm) plays as A#3: key marked`
+- `12.07 s: A3 (hmm) plays as A#3: key corrected`
 - `timing, key and beats are hmm's, unchanged`
 
 ### Witnesses for applying
@@ -541,8 +551,8 @@ document, and `crates/duet-e2e` for the command:
   refused naming `rules` and both digests, and nothing is written. With `--recheck`, a span whose
   edges are still seams applies and is stated as rechecked. A span whose edge now falls inside that
   note is refused by name.
-- **A mark whose note is gone is refused.** A mark at a frame where that variant now reads another
-  key is refused, naming what is there.
+- **A correction whose note is gone is refused.** A correction at a frame where that variant now
+  reads another key is refused, naming what is there.
 - **A reading of another take is no variant.** A reading of the synthetic melody given in place of
   the rules' is refused, naming the take digests.
 
@@ -563,7 +573,7 @@ variant rules  rules cost 4  passes breathy rejoin held-approach  reading 0b7e33
 base hmm
 span 2.154 3.582 rules  at 2.280  "the G#3 is a note: \"poor\" moves from G#3 to A#3"
 span 11.952 13.357 hmm  at 12.030
-mark hmm 14.915 F#3 fold  "a rise traced up to G#3, the real target"
+correct hmm 14.915 F#3 fold  "a rise traced up to G#3, the real target"
 ```
 
 - **`duet view song.comp.duet`** renders it. Given the variants (`--with FILE…`), it adds each
@@ -571,36 +581,37 @@ mark hmm 14.915 F#3 fold  "a rise traced up to G#3, the real target"
   are comments, so they are not read back.
 - **`duet apply view --onto song.comp.duet`** reads it back, by the header's digest as for every
   view.
-- **Times are written in seconds to the millisecond.** On reading back, each resolves to the
-  nearest seam (a span's edge) or held frame (a mark's `at`) within half a hop (5.8 ms). Two within
+- **Times are written in seconds to the millisecond.** On reading back, each resolves to the nearest
+  seam (a span's edge) or held frame (a correction's `at`) within half a hop (5.8 ms). Two within
   that are refused as ambiguous, naming both, and `@FRAME` gives one exactly. So the view is
   lossless over every document the CLI writes.
-- **A span or mark added in the view is checked as `apply` checks it,** against the variants given
-  with `--with`. Without them, it is checked when applied.
+- **A span or correction added in the view is checked as `apply` checks it,** against the variants
+  given with `--with`. Without them, it is checked when applied.
 
-### The notes view: marks only, never spans
+### The notes view: corrections only, never spans
 
-**The notes view can carry per-note marks, not spans.**
+**The notes view can carry per-note corrections, not spans.**
 
 - **Why no spans:** a part's notes view shows one reading's notes, in bars and beats. A span that
   picks another variant swaps in notes the view does not show, so it would be an edit made
   blind. Its edges are seams in frames, which bar positions cannot state exactly.
-- **Marks fit it.** The transformations ruling put them there: "Marks live in the notes view, per
-  note … `duet apply` reads them back exactly. A new notes-view syntax is a new version in the
-  view's header."
-- **What it is, then:** `notes v2` of a comped song carries each melody note's marks after the note,
-  such as `; fold` or `; key=A#3 drop=slide`. Its header names the comped reading's comp digest
-  as well as the song's. `duet apply view --onto song.comp.duet` writes the marks back as
-  `marks` entries: each note, through the comped reading, by its variant, held frame and heard key.
-  The marks are never stored in the song.
+- **Corrections fit it.** The transformations ruling put them there, as marks: "Marks live in
+  the notes view, per note … `duet apply` reads them back exactly. A new notes-view syntax is a
+  new version in the view's header."
+- **What it is, then:** `notes v2` of a comped song carries each melody note's corrections after
+  the note, such as `; fold` or `; key=A#3 drop=slide`. Its header names the comped reading's comp
+  digest as well as the song's. `duet apply view --onto song.comp.duet` writes the corrections back
+  as `corrections` entries: each note, through the comped reading, by its variant, held frame and
+  heard key. The corrections are never stored in the song.
 
-**Question 6: where notes-view marks are built.** **Ruled (owner, 2026-11-17): (a), as recommended.**
+**Question 6: where notes-view corrections are built.** **Ruled (owner, 2026-11-17): (a), as
+recommended.**
 - **Options:**
   - (a) in the transformations task, which renders `key` and `drop` anyway, as an amendment: its
-    marks are comp entries, and `notes v2` reads and writes them;
+    corrections are comp entries, and `notes v2` reads and writes them;
   - (b) here, as its own task before the transformations task.
-- **Recommendation: (a).** A mark that nothing renders yet is a mark the owner cannot hear. The
-  comp view carries every mark from the start, so nothing waits for (a).
+- **Recommendation: (a).** A correction that nothing renders yet is one the owner cannot hear. The
+  comp view carries every correction from the start, so nothing waits for (a).
 
 ## 8. The workbench
 
@@ -609,7 +620,7 @@ a comp, and decides none of its shape:
 
 - **A verdict on the review sheet writes one entry,** through the same action the CLI uses:
   - "rules" or "hmm" on a moment is a span asked at the moment's time, with the verdict as `said`;
-  - "fold" or "key" on a note is a mark;
+  - "fold" or "key" on a note is a correction;
   - "no audible difference" writes **no** entry. The moment stays unpicked and takes the base, and
     the verdict lives in the record and the review set's answers.
 - **The session record logs each act:** which comp document, its body digest before and after,
@@ -658,7 +669,7 @@ the A3 folded, not the HMM's span. **Ruled (owner, 2026-11-17),** question 8: it
 | `comp` | **1.0** | **new kind**, a `.duet` document | 2 |
 | `performance` | **1.1** (question 2, ruled (a)) | **additive:** the head's optional `take` | 1 |
 | the `comp` view | **v1** | **new view** | 4 |
-| the `notes` view | **v2** | **new syntax:** per-note marks | the transformations task, under question 6, ruled (a) |
+| the `notes` view | **v2** | **new syntax:** per-note corrections | the transformations task, under question 6, ruled (a) |
 | `part` (renamed from `song`), `drum-grid`, the envelope | none here; `part` gains `source` in the documents design | | |
 
 Each minor follows the version policy's rule: a new optional field, omitted when absent, whose
@@ -698,12 +709,13 @@ under question 2, ruled (a).
 **3. Writing a comp from the CLI.** **Held, and changed by [the amendment](#what-changes-for-the-build-tasks).**
 - **Needs:** 2.
 - **What:** `duet comp new` (from the base reading and the other variants), `duet comp pick --at
-  SECS LABEL [--said TEXT]`, `duet comp mark --at SECS [fold|keep|key=…|drop=…]`, and
+  SECS LABEL [--said TEXT]`, `duet comp correct --at SECS [fold|keep|key=…|drop=…]`, and
   `duet comp unset --at SECS`.
 - **Witnesses** (in `crates/duet-e2e`):
   - On Wayfaring, `pick --at 2.28 rules` stores 2.154–3.582 with `at` 2.28. Asked again inside
     it, it is refused without `--replace`.
-  - `mark --at 14.87 fold` on the HMM stores a mark on the note there, by its held frame and key.
+  - `correct --at 14.87 fold` on the HMM stores a correction on the note there, by its held frame
+    and key.
   - `unset` removes exactly that entry, and the rest of the document is byte for byte unchanged.
   - The document written by the commands applies as the committed witness document does.
 
@@ -714,17 +726,17 @@ under question 2, ruled (a).
 - **Witnesses:**
   - document → view → document is equal, for the witness document; view → document → view is byte
     identical.
-  - One edit in the view (a span's variant, a mark's kind) changes exactly that entry.
+  - One edit in the view (a span's variant, a correction's kind) changes exactly that entry.
   - An ambiguous time, an edge off a seam (with `--with`) and a changed source are each refused by
     name.
   - A view naming a newer view or schema version is refused by name.
 
-**5. Marks in the notes view, and renders that follow them.** An amendment to the transformations
+**5. Corrections in the notes view, and renders that follow them.** An amendment to the transformations
 task (temper `01a1df08-2b63-7658-8812-7823c97c6147`) under question 6, ruled (a), not a new task.
 - **Needs:** 2, 4, and that task's own needs.
 - **Witnesses:** that task's per-note witnesses. Plus: a `notes v2` view applied onto a comp
-  document writes `marks` entries, and the song is unchanged; and a `key` mark makes the comped
-  song's and score's note that key, while the comped reading's `key` stays the heard one.
+  document writes `corrections` entries, and the song is unchanged; and a `key` correction makes the
+  comped song's and score's note that key, while the comped reading's `key` stays the heard one.
 
 **6. The review sheet writes entries.** Part of the workbench design (temper
 `01a1e563-22e6-70e6-a7ce-8b38e93b3091`), not filed here.
@@ -743,23 +755,23 @@ overall". The one change is the name, under question 7.
    the same `take`.
 3. **A span is cut at seams exactly** ([§3](#3-a-span-and-where-it-may-be-cut)), never within a
    tolerance.
-4. **A mark names a note** ([§4](#how-a-mark-names-a-note)) by its variant, a frame in its held
-   part, and its heard key.
+4. **A correction names a note** ([§4](#how-a-correction-names-a-note)) by its variant, a frame in
+   its held part, and its heard key.
 5. **A successful `--recheck` updates the stored digests** ([§5](#5-when-a-variant-is-read-again)):
    the digests only, stated and logged.
-6. **Notes-view marks are built in the transformations task**
-   ([§7](#the-notes-view-marks-only-never-spans)).
+6. **Notes-view corrections are built in the transformations task**
+   ([§7](#the-notes-view-corrections-only-never-spans)).
 7. **The commands are a group of their own**, not under `duet capture`, since a comp is not a
    capture, and `duet capture` already holds `melody`, `rhythm` and `compare`. **Renamed:** the
-   group is `duet comp new | pick | mark | unset | apply`, with `pick` in place of `choose`, so
+   group is `duet comp new | pick | correct | unset | apply`, with `pick` in place of `choose`, so
    `duet comp pick --at SECS LABEL [--said TEXT]`. The kind is `comp`, and the rest follows
    ([The name](#the-name)). Applying is `duet comp apply`, not top-level `duet apply`, which reads
    views.
 8. **12.03 after the held-approach pass**
    ([the witness document](#the-witness-document-the-owners-task-d-rulings-as-a-comp)): "the HMM
    is closer" is `fold` on the A3, once the HMM reads it as a note.
-9. **A marked key stays a mark** ([§6](#what-the-comped-reading-holds)): the comped reading keeps
-   the key as heard, and the song, score and renders play the marked key.
+9. **A corrected key stays a correction** ([§6](#what-the-comped-reading-holds)): the comped reading
+   keeps the key as heard, and the song, score and renders play the corrected key.
 
 ## Not decided here
 

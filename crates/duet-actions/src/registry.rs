@@ -4,7 +4,9 @@
 use schemars::JsonSchema;
 use serde_json::Value;
 
-use crate::{abc, adopt, capture, convert, drums, part, play, project, record, song, take, view};
+use crate::{
+    abc, adopt, capture, convert, drums, marks, part, play, project, record, song, take, view,
+};
 
 /// Where an action runs.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -336,6 +338,40 @@ pub const ACTIONS: &[Action] = &[
             true,
         ),
         schema::<record::RecordArgs>,
+    ),
+    // A take's marks are talk about it, not documents: they append to the take's marks stream,
+    // and journal nothing (the ruling of 2026-11-29: marks are not journal events).
+    writing(
+        "mark",
+        &["mark"],
+        &[],
+        writes(
+            "a line appended to the take's marks stream, takes/<take>/<take>.marks.duet.jsonl or \
+             STEM.marks.duet.jsonl, made with its head when new; never a line already there",
+            false,
+        ),
+        schema::<marks::MarkInput>,
+    ),
+    reads("marks", &["marks"], schema::<marks::ListInput>),
+    writing(
+        "reply",
+        &["reply"],
+        &[],
+        writes(
+            "a line appended to the take's marks stream; never a line already there",
+            false,
+        ),
+        schema::<marks::ReplyInput>,
+    ),
+    writing(
+        "move",
+        &["move"],
+        &[],
+        writes(
+            "a line appended to the take's marks stream; never a line already there",
+            false,
+        ),
+        schema::<marks::MoveInput>,
     ),
 ];
 

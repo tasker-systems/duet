@@ -1219,6 +1219,38 @@ tempo that changes within a take (drift is reported in the analysis, not correct
 tests are measured against, each with a hand-checked transcription. Its
 [README](crates/duet-capture/corpus/README.md) says how to add a take.
 
+## Marks: `duet mark`, `duet marks`, `duet reply` and `duet move`
+
+A mark points at a span of a take and says something about it, so the other party, the owner or
+Claude, finds it in the same place and answers there. The command names are working names.
+
+```sh
+duet mark wayfaring 8.80 9.45 "the HMM hears only a scoop here"   # prints the mark's id
+duet mark wayfaring 8.80 9.45 "C3?" --note hmm:328876:54 --to owner --option C3 --option scoop
+duet marks wayfaring                                               # every mark, with its thread
+duet reply wayfaring 01a24d2a-239a "a C3, sung low"                # an id, or enough of its start
+duet move wayfaring 01a24d2a-239a 8.70 9.45 "it starts earlier"
+duet mark take.flac 0.5 1.25 "outside a project"                   # beside the take: take.marks.duet.jsonl
+```
+
+- **The marks live in a stream beside the take,** a `marks` 1.0 `.duet.jsonl`:
+  `takes/<take>/<take>.marks.duet.jsonl` in a project, `STEM.marks.duet.jsonl` outside one (`-o
+  STEM` names the stem a take was captured to). Each line is a `mark`, a `reply` or a `move`,
+  with its id, when it was written and who wrote it (`owner`, `claude` when `CLAUDECODE=1`, or
+  what `DUET_ACTOR` names). Nothing in it is ever rewritten, so a move keeps the span it
+  replaced, and a line of a kind this duet does not know is kept and stated.
+- **A mark says what it points at.** The stream's first line names the take's digest. A mark about
+  a reading (`--reading LABEL`, or the reading a `--note` is in) names that reading's digest, the
+  FNV-1a of its `reading` as a comp names a variant's. `duet marks` says when the take or a
+  reading has changed since a mark was made, and a new mark or move on a take that has changed is
+  refused, naming both digests.
+- **Two writers at once lose nothing.** Each append takes a lock on the stream's file, as the
+  journal's writer does, and a line left half-written by a crash is cut by the next one.
+- **A mark never changes the material.** Nothing reads a mark into a take, a reading or the notes,
+  and marks are not journal events: a mark changes the take's marks stream and no other file.
+- **Not in this version:** hearing a marked span (`play` and `compare` do not take a mark's id
+  yet), and `capture disagree` and `capture review`, which still write and read moments files.
+
 ## The journal
 
 A project's journal is the shared, ordered account of what the owner and Claude did and asked of
