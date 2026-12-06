@@ -57,6 +57,22 @@ fn seconds_are_above_zero() {
 }
 
 #[test]
+fn a_channel_is_counted_from_one() {
+    let dir = scratch("record-channel");
+    for wanted in ["0", "two"] {
+        let out = duet(
+            &dir,
+            &["record", s(&dir.join("take.flac")), "--channel", wanted],
+        );
+        assert!(!out.status.success());
+        let err = String::from_utf8_lossy(&out.stderr);
+        assert!(err.contains("counted from 1"), "{wanted}: {err}");
+        assert!(!dir.join("take.flac").exists());
+    }
+    std::fs::remove_dir_all(&dir).expect("clean up");
+}
+
+#[test]
 fn no_reconcile_needs_a_song() {
     let dir = scratch("record-no-reconcile");
     let out = duet(

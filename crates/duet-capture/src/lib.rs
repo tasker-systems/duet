@@ -13,7 +13,8 @@
 //!
 //! - [`Source`] yields [`Chunk`]s of interleaved samples. [`FileSource`] reads WAV, FLAC, MP3,
 //!   Ogg Vorbis and AAC-LC in M4A through Symphonia, a packet at a time.
-//! - [`Prepare`] downmixes to one channel and resamples to [`ANALYSIS_RATE`], so every stage
+//! - [`Prepare`] downmixes to one channel (of the take's channels, every one or those
+//!   [`choose_channels`] finds carry its sound) and resamples to [`ANALYSIS_RATE`], so every stage
 //!   after it can assume both. Its output is [`Mono`].
 //! - [`Melody`] (pitch tracking by [`PitchTrack`], onsets by [`Onsets`], segmented into notes)
 //!   and [`Hits`] (onsets, each given a lane by [`LaneMode`]) turn mono audio into [`Event`]s:
@@ -94,6 +95,10 @@ pub use duet_dsp::{
 };
 #[cfg(feature = "basic-pitch")]
 pub use duet_dsp::{BasicPitch, BasicPitchRead, MODEL_SHA256};
+pub use duet_dsp::{
+    Channel, ChannelChoice, ChannelLevel, ChannelLevels, OVER_FLOOR_DB, Verdict, WITHIN_LOUDEST_DB,
+    choose_channels,
+};
 pub use error::{Error, Result};
 pub use score::{Merge, Quantized, merge_collisions, quantize_apart};
 pub use source::{FileSource, Gap, MAX_GAPS, Source};

@@ -798,6 +798,93 @@ fn a_frame_the_decoder_refuses_is_said_written_as_silence_and_never_moves_what_f
     std::fs::remove_dir_all(&dir).expect("clean up");
 }
 
+/// The lines of a performance stream after its head: every frame block, which the head's take
+/// (digest, channels) does not enter.
+fn frame_blocks(path: &Path) -> Vec<String> {
+    read(path).lines().skip(1).map(String::from).collect()
+}
+
+/// A take sung into one input of a four-input interface, which records every input: the voice
+/// on channel 2, the others silent. It is read at that input's level, as if recorded mono
+/// (every pitch frame, its level included, is the mono take's), and capture states which
+/// channel it read and why the others were not, on standard error and in the files. Compare
+/// hears it as capture did.
+#[test]
+fn a_take_on_one_input_of_several_is_read_at_that_inputs_level_and_says_so() {
+    let dir = scratch("capture-one-input");
+    let voice = eb_major();
+    let mono = take(&dir, "mono.wav", &voice);
+    let four = dir.join("four.wav");
+    let interleaved: Vec<f32> = voice.iter().flat_map(|&v| [0.0, v, 0.0, 0.0]).collect();
+    audio::write_wav_channels(&four, 4, &interleaved);
+
+    let out = capture(&dir, &["melody", s(&mono)]);
+    ok(&out, "capture the mono take");
+    assert!(
+        !stderr(&out).lines().any(|l| l.starts_with("channels:")),
+        "a take of one channel has nothing to choose: {}",
+        stderr(&out)
+    );
+    let out = capture(&dir, &["melody", s(&four)]);
+    ok(&out, "capture the four-channel take");
+    let (four_frames, mono_frames) = (
+        frame_blocks(&dir.join("four.performance.duet.jsonl")),
+        frame_blocks(&dir.join("mono.performance.duet.jsonl")),
+    );
+    assert_eq!(four_frames.len(), mono_frames.len());
+    if let Some(i) = (0..mono_frames.len()).find(|&i| four_frames[i] != mono_frames[i]) {
+        let level = |line: &str| -> serde_json::Value {
+            serde_json::from_str::<serde_json::Value>(line).expect("a block")["level"].clone()
+        };
+        panic!(
+            "the four-channel take's pitch frames are not the mono take's, from block {i}: \
+             levels {} against {}",
+            level(&four_frames[i]),
+            level(&mono_frames[i])
+        );
+    }
+    let (four_part, mono_part) = (
+        part_of(&dir.join("four.duet")),
+        part_of(&dir.join("mono.duet")),
+    );
+    assert_eq!(keys(&four_part), keys(&mono_part));
+    assert_eq!(ticks(&four_part), ticks(&mono_part));
+
+    let err = stderr(&out);
+    let line = err
+        .lines()
+        .find(|l| l.starts_with("channels:"))
+        .unwrap_or_else(|| panic!("no channels statement: {err}"));
+    assert!(
+        line.starts_with("channels: read 2 of 4, which carries the take's sound (")
+            && line.ends_with("); not 1, 3 or 4, silent"),
+        "{line}"
+    );
+    assert_eq!(err.matches("channels:").count(), 1, "said once: {err}");
+    assert!(
+        document_of(&dir.join("four.duet"))
+            .statements
+            .iter()
+            .any(|l| l == line)
+    );
+    assert!(comments(&read(&dir.join("four.abc")), "%").contains(&format!("% {line}")));
+
+    for stem in ["mono", "four"] {
+        let take = dir.join(format!("{stem}.wav"));
+        let out = duet(
+            &dir,
+            &["capture", "compare", s(&take), "-o", s(&dir.join(stem))],
+        );
+        ok(&out, "capture compare");
+    }
+    assert_eq!(
+        std::fs::read(dir.join("four.compare.wav")).expect("four's comparison"),
+        std::fs::read(dir.join("mono.compare.wav")).expect("mono's comparison"),
+        "compare hears the take as capture read it"
+    );
+    std::fs::remove_dir_all(&dir).expect("clean up");
+}
+
 #[test]
 fn estimates_are_stated_on_stderr_and_in_both_files() {
     let dir = scratch("capture-stated");
