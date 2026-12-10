@@ -45,10 +45,10 @@ use anyhow::{Context as _, Result, bail};
 use clap::{Args, Subcommand, ValueEnum};
 use duet_abc::{Dynamics, WriteOptions, off_level_velocities};
 use duet_capture::{
-    A440_CENTS, ANALYSIS_RATE, Digester, Error, Event, FileSource, Gap, Given, Hits, Kind,
-    LaneMode, Layer1, Mono, NoteModel, Performance, PerformanceFrames, PerformanceHead, Prepare,
-    Quantized, ReadNote, Source, Stage, a4_cents_of_hz, assemble, estimate, merge_collisions,
-    quantize_apart, quantize_offsets, read,
+    A440_CENTS, ANALYSIS_RATE, ChannelChoice, ChannelLevels, Digester, Error, Event, FileSource,
+    Gap, Given, Hits, Kind, LaneMode, Layer1, Mono, NoteModel, Performance, PerformanceFrames,
+    PerformanceHead, Prepare, Quantized, ReadNote, Source, Stage, a4_cents_of_hz, assemble,
+    choose_channels, estimate, merge_collisions, quantize_apart, quantize_offsets, read,
 };
 #[cfg(feature = "basic-pitch")]
 use duet_capture::{BasicPitch, Thresholds};
@@ -219,8 +219,22 @@ pub fn run(ctx: &Context, command: CaptureCommand) -> Result<()> {
     let keep = args.reader == Some(ReaderArg::BasicPitch);
     #[cfg(not(feature = "basic-pitch"))]
     let keep = false;
-    let (mut events, kept, samples, audio, gaps) =
-        analyse(&args.input, take, args.lane.is_some(), &outputs, keep)?;
+    // Which channels carry the take's sound is said at once, so a capture refused later still
+    // says what it read.
+    let choice = channels_of(&args.input)?;
+    let channels_said = choice.as_ref().map(statement::channels);
+    if let Some(line) = &channels_said {
+        eprintln!("{line}");
+    }
+    let reading_channels = choice.as_ref().map(ChannelChoice::read).unwrap_or_default();
+    let (mut events, kept, samples, audio, gaps) = analyse(
+        &args.input,
+        take,
+        args.lane.is_some(),
+        &outputs,
+        keep,
+        &reading_channels,
+    )?;
     #[cfg(not(feature = "basic-pitch"))]
     let _ = samples;
     let mut read_said: Vec<String> = Vec::new();
@@ -312,7 +326,8 @@ pub fn run(ctx: &Context, command: CaptureCommand) -> Result<()> {
     let advice = reading
         .as_ref()
         .and_then(|reading| statement::tuning_advice(&reading.tuning));
-    let mut said = remembered.said.clone();
+    let mut said: Vec<String> = channels_said.iter().cloned().collect();
+    said.extend(remembered.said.iter().cloned());
     said.extend(statement::timing(&timing, ANALYSIS_RATE));
     if let Some(reading) = &reading {
         said.extend(statement::tuning(&reading.tuning));
@@ -372,8 +387,8 @@ pub fn run(ctx: &Context, command: CaptureCommand) -> Result<()> {
     let part = part.write()?;
     let analysis = Document::new(tool(), captured.analysis).write()?;
 
-    // The performance is written whatever becomes of the score.
-    for line in &part_said {
+    // The performance is written whatever becomes of the score. The channels were said already.
+    for line in part_said.iter().skip(usize::from(channels_said.is_some())) {
         eprintln!("{line}");
     }
     if let Some(advice) = advice {
@@ -1088,7 +1103,23 @@ impl Analyser {
     }
 }
 
-/// The take's settled events: the file through `Prepare` and the take's analysis stage, to
+/// Which of the take's channels carry its sound, from one read through the file before it is
+/// analysed: `None` for a take of one channel, or of no audio, where there is nothing to choose.
+pub(crate) fn channels_of(input: &Path) -> Result<Option<ChannelChoice>> {
+    let named = || input.display().to_string();
+    let mut source = FileSource::open(input)?;
+    let mut levels = ChannelLevels::new();
+    while let Some(chunk) = source.next_chunk()? {
+        if chunk.channels == 1 {
+            return Ok(None);
+        }
+        levels.push(&chunk).with_context(named)?;
+    }
+    Ok(levels.finish().map(|levels| choose_channels(&levels)))
+}
+
+/// The take's settled events: the file through `Prepare`, reading `channels` (every one when
+/// empty), and the take's analysis stage, to
 /// the end of the stream, and every chunk through the take's [`Digester`]. For a melody, the
 /// events are its onsets, and its performance file, written in full but not yet kept, and its
 /// frames come with them. The audio's digest and the gaps the source left out are last: `None`
@@ -1099,9 +1130,10 @@ fn analyse(
     asked: bool,
     outputs: &Outputs,
     keep_samples: bool,
+    channels: &[u16],
 ) -> Result<Analysed> {
     let mut source = FileSource::open(input)?;
-    let mut prepare = Prepare::new(ANALYSIS_RATE);
+    let mut prepare = Prepare::reading(ANALYSIS_RATE, channels);
     let mut stage = match (take, &outputs.performance) {
         (Take::Melody, Some(path)) => Analyser::Melody {
             stage: Box::new(Performance::new(ANALYSIS_RATE)),

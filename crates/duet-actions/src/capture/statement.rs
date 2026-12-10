@@ -4,14 +4,108 @@
 //! A given value is used exactly and is not stated: only an estimate is reported as one.
 
 use duet_capture::{
-    KeyEstimate, LeadIn, Merge, Origin, ReaderName, Reading, TempoAlternatives, Timing, Tuning,
-    WEAK_CONFIDENCE, felt_quarters, is_compound,
+    ChannelChoice, KeyEstimate, LeadIn, Merge, OVER_FLOOR_DB, Origin, ReaderName, Reading,
+    TempoAlternatives, Timing, Tuning, Verdict, WEAK_CONFIDENCE, WITHIN_LOUDEST_DB, felt_quarters,
+    is_compound,
 };
 use duet_core::{Grid, TimeSig};
 
 /// The line the score states, in place of its lead-in, when it has had the lead-in removed.
 pub const LEAD_IN_REMOVED: &str = "lead-in: removed from the score, where no note starts \
                                    before the downbeat once quantized; the .duet keeps it";
+
+/// Which channels of a take of several were read, and why each other one was not: each counted
+/// from 1, as an interface labels its inputs. A channel's level is its loud 50 ms blocks, and the
+/// take's noise floor its quietest channel's quiet ones (`duet_dsp`'s `channels`).
+///
+/// `channels: read 1 of 4, which carries the take's sound (-32.7 dBFS, 60.1 dB over the take's
+/// noise floor); not 2, its sound 62.3 dB under the loudest; not 3 or 4, silent`
+pub fn channels(choice: &ChannelChoice) -> String {
+    let n = choice.channels.len();
+    let numbered = || choice.channels.iter().enumerate().map(|(i, c)| (i + 1, c));
+    if !choice.carries_sound() {
+        return format!(
+            "channels: read all {n}, averaged, since none carries sound {} dB over the take's \
+             noise floor",
+            number(OVER_FLOOR_DB)
+        );
+    }
+    let read: Vec<_> = numbered()
+        .filter(|(_, c)| c.verdict == Verdict::Read)
+        .collect();
+    let levels: Vec<String> = read
+        .iter()
+        .map(|(i, c)| {
+            let over = if choice.floor_db == f64::NEG_INFINITY {
+                "over digital silence".to_owned()
+            } else {
+                format!(
+                    "{:.1} dB over the take's noise floor",
+                    c.level.level_db - choice.floor_db
+                )
+            };
+            let at = format!("{:.1} dBFS, {over}", c.level.level_db);
+            if read.len() == 1 {
+                at
+            } else {
+                format!("{i} at {at}")
+            }
+        })
+        .collect();
+    let names: Vec<usize> = read.iter().map(|(i, _)| *i).collect();
+    let mut out = if read.len() == 1 {
+        format!(
+            "channels: read {} of {n}, which carries the take's sound ({})",
+            names[0], levels[0]
+        )
+    } else {
+        format!(
+            "channels: read {} of {n}, averaged, each carrying sound within {} dB of the \
+             loudest ({})",
+            list(&names, "and"),
+            number(WITHIN_LOUDEST_DB),
+            levels.join("; ")
+        )
+    };
+    for (i, c) in numbered() {
+        if let Verdict::Quieter { under_db } = c.verdict {
+            out.push_str(&format!(
+                "; not {i}, its sound {under_db:.1} dB under the loudest"
+            ));
+        }
+    }
+    let noise: Vec<usize> = numbered()
+        .filter(|(_, c)| c.verdict == Verdict::Noise)
+        .map(|(i, _)| i)
+        .collect();
+    if !noise.is_empty() {
+        out.push_str(&format!(
+            "; not {}, nothing {} dB over the take's noise floor",
+            list(&noise, "or"),
+            number(OVER_FLOOR_DB)
+        ));
+    }
+    let silent: Vec<usize> = numbered()
+        .filter(|(_, c)| c.verdict == Verdict::Silent)
+        .map(|(i, _)| i)
+        .collect();
+    if !silent.is_empty() {
+        out.push_str(&format!("; not {}, silent", list(&silent, "or")));
+    }
+    out
+}
+
+/// Channel numbers as a list: `1`, `1 and 2`, `1, 2 and 3`.
+fn list(numbers: &[usize], last: &str) -> String {
+    match numbers {
+        [] => String::new(),
+        [one] => one.to_string(),
+        [rest @ .., end] => {
+            let rest: Vec<String> = rest.iter().map(ToString::to_string).collect();
+            format!("{} {last} {end}", rest.join(", "))
+        }
+    }
+}
 
 /// The tempo, meter and downbeat, each stated only when it was estimated.
 pub fn timing(timing: &Timing, rate: u32) -> Vec<String> {
@@ -303,6 +397,40 @@ fn sureness(confidence: f32) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use duet_capture::{ChannelLevel, choose_channels};
+
+    fn level(level_db: f64, floor_db: f64) -> ChannelLevel {
+        ChannelLevel { level_db, floor_db }
+    }
+
+    #[test]
+    fn the_channels_read_are_stated_with_why_each_other_is_not() {
+        let silent = level(f64::NEG_INFINITY, f64::NEG_INFINITY);
+        let owners = choose_channels(&[level(-32.7, -92.8), level(-95.0, -120.0), silent, silent]);
+        assert_eq!(
+            channels(&owners),
+            "channels: read 1 of 4, which carries the take's sound (-32.7 dBFS, over digital \
+             silence); not 2, its sound 62.3 dB under the loudest; not 3 or 4, silent"
+        );
+        let stereo = choose_channels(&[
+            level(-20.0, -35.0),
+            level(-24.5, -70.0),
+            level(-62.0, -64.0),
+        ]);
+        assert_eq!(
+            channels(&stereo),
+            "channels: read 1 and 2 of 3, averaged, each carrying sound within 10 dB of the \
+             loudest (1 at -20.0 dBFS, 50.0 dB over the take's noise floor; 2 at -24.5 dBFS, \
+             45.5 dB over the take's noise floor); not 3, nothing 12 dB over the take's noise \
+             floor"
+        );
+        let none = choose_channels(&[level(-50.0, -52.0), level(-51.0, -53.0)]);
+        assert_eq!(
+            channels(&none),
+            "channels: read all 2, averaged, since none carries sound 12 dB over the take's \
+             noise floor"
+        );
+    }
 
     #[test]
     fn an_estimated_tuning_is_stated_and_a_given_one_is_not() {

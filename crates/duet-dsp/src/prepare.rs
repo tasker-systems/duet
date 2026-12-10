@@ -22,6 +22,10 @@ const RESAMPLE_CHUNK: usize = 1024;
 
 /// Downmixes to one channel and resamples to one rate, so every stage after it can assume both.
 ///
+/// The one channel is the mean of the channels it reads: every channel of the input, or only
+/// those given to [`reading`](Prepare::reading), such as the ones a take's sound is on
+/// ([`choose_channels`](crate::choose_channels)).
+///
 /// Its output is one unbroken stream from the first chunk's start frame. A gap between input
 /// chunks, where a source left out a damaged packet, is filled with silence of the gap's
 /// length, so everything after it keeps its true time. A gap longer than
@@ -33,6 +37,8 @@ const RESAMPLE_CHUNK: usize = 1024;
 #[derive(Debug)]
 pub struct Prepare {
     rate: u32,
+    /// The channels read, counted from 0; empty for every channel.
+    reading: Vec<usize>,
     input_rate: Option<u32>,
     /// Where the next input chunk should start, at the input rate.
     next_input: Option<u64>,
@@ -40,10 +46,17 @@ pub struct Prepare {
 }
 
 impl Prepare {
-    /// A stage that outputs mono at `rate`.
+    /// A stage that outputs mono at `rate`, the mean of every channel.
     pub fn new(rate: u32) -> Prepare {
+        Prepare::reading(rate, &[])
+    }
+
+    /// A stage that outputs mono at `rate`, the mean of `channels` alone, each counted from
+    /// 0. Empty reads every channel. A chunk without one of them is refused.
+    pub fn reading(rate: u32, channels: &[u16]) -> Prepare {
         Prepare {
             rate,
+            reading: channels.iter().map(|&c| usize::from(c)).collect(),
             input_rate: None,
             next_input: None,
             resampling: None,
@@ -56,7 +69,7 @@ impl Stage for Prepare {
     type Out = Mono;
 
     fn push(&mut self, input: Chunk, out: &mut Vec<Mono>) -> Result<()> {
-        let mut mono = downmix(&input)?;
+        let mut mono = downmix(&input, &self.reading)?;
         match self.input_rate {
             None => {
                 self.input_rate = Some(input.rate);
@@ -134,8 +147,8 @@ fn seconds(frame: u64, rate: u32) -> String {
     format!("{:.3}", frame as f64 / f64::from(rate))
 }
 
-/// The mean of each frame's channels.
-fn downmix(chunk: &Chunk) -> Result<Vec<f32>> {
+/// The mean of each frame's channels: those in `reading`, or every one when it is empty.
+fn downmix(chunk: &Chunk, reading: &[usize]) -> Result<Vec<f32>> {
     let channels = usize::from(chunk.channels);
     if channels == 0 {
         return Err(Error::Invalid("a chunk declares 0 channels".to_owned()));
@@ -146,10 +159,25 @@ fn downmix(chunk: &Chunk) -> Result<Vec<f32>> {
             chunk.samples.len()
         )));
     }
+    if let Some(&missing) = reading.iter().find(|&&c| c >= channels) {
+        return Err(Error::Invalid(format!(
+            "channel {} is to be read, and the audio has {channels} channel{}",
+            missing + 1,
+            if channels == 1 { "" } else { "s" }
+        )));
+    }
+    if reading.is_empty() {
+        return Ok(chunk
+            .samples
+            .chunks_exact(channels)
+            .map(|frame| frame.iter().sum::<f32>() / channels as f32)
+            .collect());
+    }
+    let read = reading.len() as f32;
     Ok(chunk
         .samples
         .chunks_exact(channels)
-        .map(|frame| frame.iter().sum::<f32>() / channels as f32)
+        .map(|frame| reading.iter().map(|&c| frame[c]).sum::<f32>() / read)
         .collect())
 }
 
@@ -341,6 +369,33 @@ mod tests {
             }]
         );
         assert_eq!(prepare.latency_frames(), 0);
+    }
+
+    #[test]
+    fn reading_some_channels_averages_those_alone() {
+        // Four channels, the voice on the second: read alone, it keeps its level exactly.
+        let frames = vec![0.0, 0.8, 0.0, 0.0, 0.0, -0.4, 0.0, 0.0];
+        let mut prepare = Prepare::reading(44_100, &[1]);
+        let out = run(&mut prepare, vec![chunk(44_100, 4, 0, frames.clone())]);
+        assert_eq!(out[0].samples, [0.8, -0.4]);
+        // Every channel, as before: a quarter of it.
+        let mut prepare = Prepare::new(44_100);
+        let out = run(&mut prepare, vec![chunk(44_100, 4, 0, frames.clone())]);
+        assert_eq!(out[0].samples, [0.2, -0.1]);
+        // Two of them, averaged.
+        let mut prepare = Prepare::reading(44_100, &[0, 1]);
+        let two = vec![0.2, 0.4, 9.0, 9.0];
+        let out = run(&mut prepare, vec![chunk(44_100, 4, 0, two)]);
+        assert_eq!(out[0].samples, [0.3]);
+    }
+
+    #[test]
+    fn a_channel_to_read_that_the_audio_lacks_is_refused() {
+        let mut prepare = Prepare::reading(22_050, &[2]);
+        let err = prepare
+            .push(chunk(22_050, 2, 0, vec![0.0; 4]), &mut Vec::new())
+            .unwrap_err();
+        assert!(err.to_string().contains("channel 3"), "{err}");
     }
 
     #[test]

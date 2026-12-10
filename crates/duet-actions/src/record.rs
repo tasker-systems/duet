@@ -75,6 +75,11 @@ pub struct RecordArgs {
     /// holds. Without it, the system's default input.
     #[arg(long)]
     device: Option<String>,
+    /// The input's channel to record, counted from 1 as an interface labels its inputs: the
+    /// take is mono, that channel alone. Without it, the take holds every channel the input
+    /// delivers. With --calibrate, the channel the ticks are listened for on (else the first).
+    #[arg(long, value_name = "N", value_parser = input_channel)]
+    channel: Option<u16>,
     /// Stop after this many seconds, instead of at Ctrl-C.
     #[arg(long, value_parser = positive_seconds)]
     seconds: Option<f64>,
@@ -97,6 +102,54 @@ pub struct RecordArgs {
     /// written to a take.
     #[arg(long, conflicts_with_all = ["output", "song", "seconds", "no_reconcile"])]
     calibrate: bool,
+}
+
+fn input_channel(text: &str) -> std::result::Result<u16, String> {
+    match text.parse::<u16>() {
+        Ok(n) if n >= 1 => Ok(n),
+        _ => Err(format!(
+            "{text:?} is not an input channel; channels are counted from 1, as an interface \
+             labels its inputs"
+        )),
+    }
+}
+
+/// One channel of an input's frames, picked out of them: what `--channel` records.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+struct Pick {
+    /// Counted from 0.
+    channel: usize,
+    /// The input's channels.
+    of: usize,
+}
+
+impl Pick {
+    /// `--channel`, counted from 1, among the input's `channels`: refused when the input has no
+    /// such channel. `None` when no channel was asked for.
+    fn of(wanted: Option<u16>, name: &str, channels: u16) -> Result<Option<Pick>> {
+        let Some(wanted) = wanted else {
+            return Ok(None);
+        };
+        if wanted == 0 || wanted > channels {
+            bail!(
+                "--channel {wanted}: {name} delivers {channels} channel{}, counted from 1",
+                if channels == 1 { "" } else { "s" }
+            );
+        }
+        Ok(Some(Pick {
+            channel: usize::from(wanted - 1),
+            of: usize::from(channels),
+        }))
+    }
+
+    /// The picked channel of each whole frame of `samples`, appended to `out`.
+    fn take(self, samples: &[f32], out: &mut Vec<f32>) {
+        out.extend(
+            samples
+                .chunks_exact(self.of)
+                .map(|frame| frame[self.channel]),
+        );
+    }
 }
 
 fn positive_seconds(text: &str) -> std::result::Result<f64, String> {
@@ -137,7 +190,7 @@ struct Shared {
 
 pub fn run(ctx: &Context, args: RecordArgs) -> Result<()> {
     if args.calibrate {
-        return calibrate(ctx, args.device.as_deref());
+        return calibrate(ctx, args.device.as_deref(), args.channel);
     }
     let mut output = args
         .output
@@ -168,6 +221,8 @@ pub fn run(ctx: &Context, args: RecordArgs) -> Result<()> {
     let input = open_input(&host, args.device.as_deref())?;
     let (name, rate, channels) = (input.name.clone(), input.rate, input.channels);
     let depth = depth_of(input.format)?;
+    // Refused before the file exists, like the device's own refusals.
+    let pick = Pick::of(args.channel, &name, channels)?;
     // The click's output is built before the file exists too.
     let click = match &song {
         Some((_, _, body)) => {
@@ -184,7 +239,8 @@ pub fn run(ctx: &Context, args: RecordArgs) -> Result<()> {
     {
         std::fs::create_dir_all(dir).with_context(|| dir.display().to_string())?;
     }
-    let mut writer = TakeWriter::create(&output, rate, channels, depth)?;
+    let written_channels = if pick.is_some() { 1 } else { channels };
+    let mut writer = TakeWriter::create(&output, rate, written_channels, depth)?;
     if let Err(e) = start(&input, click.as_ref()) {
         // Nothing was recorded: the empty file is not a take.
         drop(writer);
@@ -195,10 +251,19 @@ pub fn run(ctx: &Context, args: RecordArgs) -> Result<()> {
         Some(secs) => format!("for {secs} s"),
         None => "until Ctrl-C".to_owned(),
     };
+    let from = match pick {
+        Some(pick) => format!(
+            "channel {} of {name}'s {channels} ({rate} Hz, mono",
+            pick.channel + 1
+        ),
+        None => format!(
+            "{name} ({rate} Hz, {channels} channel{}",
+            if channels == 1 { "" } else { "s" }
+        ),
+    };
     eprintln!(
-        "recording {} from {name} ({rate} Hz, {channels} channel{}, {}-bit) {until}",
+        "recording {} from {from}, {}-bit) {until}",
         output.display(),
-        if channels == 1 { "" } else { "s" },
         depth.bits(),
     );
     let mut calibration = None;
@@ -222,7 +287,7 @@ pub fn run(ctx: &Context, args: RecordArgs) -> Result<()> {
         ..
     } = input;
     let limit = args.seconds.map(|s| (s * f64::from(rate)).round() as u64);
-    let mut take = Take::new(limit);
+    let mut take = Take::new(limit, pick);
     let kept = |path: &Path| {
         format!(
             "the take up to there is kept in {}, readable up to its last whole frame",
@@ -450,7 +515,7 @@ fn now() -> At {
 /// records channel 0 into memory, finds each tick against where the streams' lines put it, and
 /// keeps the median error for the pair in `calibration.toml`. Stores nothing when the input heard
 /// nothing, too few ticks, or ticks too far apart.
-fn calibrate(ctx: &Context, device: Option<&str>) -> Result<()> {
+fn calibrate(ctx: &Context, device: Option<&str>, channel: Option<u16>) -> Result<()> {
     let path = calibration_file()?.ok_or_else(|| {
         anyhow!(
             "there is no user config directory to keep calibration.toml in; set {} to one",
@@ -462,6 +527,10 @@ fn calibrate(ctx: &Context, device: Option<&str>) -> Result<()> {
     let stop = catch_ctrl_c()?;
     let host = cpal::default_host();
     let input = open_input(&host, device)?;
+    let pick = Pick::of(channel, &input.name, input.channels)?.unwrap_or(Pick {
+        channel: 0,
+        of: usize::from(input.channels.max(1)),
+    });
     let click = open_click(&host, calibrate::ticks)?;
     let pair = Pair {
         input: input.name.clone(),
@@ -479,7 +548,7 @@ fn calibrate(ctx: &Context, device: Option<&str>) -> Result<()> {
     let (output, heard, collector) = click;
     let last = heard.ticks.last().copied().unwrap_or(0) as f64 / f64::from(heard.rate);
     let wanted = ((last + calibrate::SEARCH_SECS + 0.5) * f64::from(input.rate)).ceil() as u64;
-    let listened = listen(&input, wanted, &stop);
+    let listened = listen(&input, pick, wanted, &stop);
     drop(input.stream);
     drop(output);
     let heard = heard.stopped(collector);
@@ -516,10 +585,9 @@ fn calibrate(ctx: &Context, device: Option<&str>) -> Result<()> {
     Ok(())
 }
 
-/// Channel 0 of the input until it holds `frames`, input lost as silence where it was, and the
-/// line through its buffers' stamps.
-fn listen(input: &Input, frames: u64, stop: &AtomicBool) -> Result<(Vec<f32>, Fit)> {
-    let channels = usize::from(input.channels.max(1));
+/// The input's picked channel until it holds `frames`, input lost as silence where it was, and
+/// the line through its buffers' stamps.
+fn listen(input: &Input, pick: Pick, frames: u64, stop: &AtomicBool) -> Result<(Vec<f32>, Fit)> {
     let mut samples = Vec::with_capacity(usize::try_from(frames).unwrap_or(0));
     let mut stamps = Fit::default();
     while (samples.len() as u64) < frames {
@@ -534,7 +602,7 @@ fn listen(input: &Input, frames: u64, stop: &AtomicBool) -> Result<(Vec<f32>, Fi
                 stamps.add(block.stamp);
                 let lost = usize::try_from(block.lost_before).unwrap_or(usize::MAX);
                 samples.extend(std::iter::repeat_n(0.0, lost));
-                samples.extend(block.samples.iter().step_by(channels));
+                pick.take(&block.samples, &mut samples);
                 let _ = input.to_device.try_send(block.samples);
             }
             Err(RecvTimeoutError::Timeout) => {}
@@ -879,6 +947,10 @@ fn placement(
 struct Take {
     /// The frames `--seconds` allows, if it was given.
     limit: Option<u64>,
+    /// The one channel written, with `--channel`: the writer is then mono.
+    pick: Option<Pick>,
+    /// The picked channel of the buffer being written, kept to reuse.
+    picked: Vec<f32>,
     /// Whether the limit has been reached: nothing more is written.
     full: bool,
     losses: Vec<Loss>,
@@ -889,9 +961,11 @@ struct Take {
 }
 
 impl Take {
-    fn new(limit: Option<u64>) -> Take {
+    fn new(limit: Option<u64>, pick: Option<Pick>) -> Take {
         Take {
             limit,
+            pick,
+            picked: Vec::new(),
             full: false,
             losses: Vec::new(),
             peak: 0.0,
@@ -948,12 +1022,23 @@ impl Take {
                 });
                 writer.silence(silence)?;
             }
+            let mut picked = std::mem::take(&mut self.picked);
+            let all = match self.pick {
+                Some(pick) => {
+                    picked.clear();
+                    pick.take(&block.samples, &mut picked);
+                    &picked[..]
+                }
+                None => &block.samples[..],
+            };
             let channels = usize::from(writer.channels());
-            let frames = (block.samples.len() / channels) as u64;
+            let frames = (all.len() / channels) as u64;
             let keep = frames.min(room(writer)) as usize * channels;
-            let samples = &block.samples[..keep];
+            let samples = &all[..keep];
             self.peak = samples.iter().fold(self.peak, |p, s| p.max(s.abs()));
-            writer.write(samples)?;
+            let wrote = writer.write(samples);
+            self.picked = picked;
+            wrote?;
             self.full = room(writer) == 0;
         }
         let _ = spare.try_send(block.samples);
@@ -1300,7 +1385,7 @@ mod tests {
 
     use super::click::{Line, Stamp};
     use super::{
-        Block, Clock, Handoff, Heard, Loss, Played, Shared, Take, at, pick_device, placement,
+        Block, Clock, Handoff, Heard, Loss, Pick, Played, Shared, Take, at, pick_device, placement,
         refuse_output, span,
     };
 
@@ -1495,7 +1580,7 @@ mod tests {
         let path = scratch("lost.flac");
         let mut writer = TakeWriter::create(&path, 48_000, 1, Depth::Sixteen).expect("create");
         let (spare, _) = mpsc::sync_channel::<Vec<f32>>(4);
-        let mut take = Take::new(None);
+        let mut take = Take::new(None, None);
         let block = |lost_before, value: f32| Block {
             lost_before,
             samples: vec![value; 4],
@@ -1511,6 +1596,48 @@ mod tests {
         assert_eq!(read_back(&path), expected);
     }
 
+    /// `--channel 2` of a four-channel input writes a mono take of that channel alone, its
+    /// samples as they came, silence for lost input included.
+    #[test]
+    fn a_picked_channel_is_written_as_a_mono_take_of_that_input() {
+        let path = scratch("picked.flac");
+        let mut writer = TakeWriter::create(&path, 48_000, 1, Depth::Sixteen).expect("create");
+        let (spare, _) = mpsc::sync_channel::<Vec<f32>>(4);
+        let pick = Pick::of(Some(2), "Interface", 4).expect("a channel it has");
+        let mut take = Take::new(None, pick);
+        // Three frames of four channels: the voice on the second, the others silent.
+        let frames = |voice: [f32; 3]| Block {
+            lost_before: 0,
+            samples: voice.iter().flat_map(|&v| [0.0, v, 0.0, 0.0]).collect(),
+            stamp: Stamp { frame: 0, nanos: 0 },
+        };
+        take.add(&mut writer, frames([0.5, -0.25, 0.125]), &spare)
+            .expect("add");
+        let mut lost = frames([0.75, 0.75, 0.75]);
+        lost.lost_before = 2;
+        take.add(&mut writer, lost, &spare).expect("add");
+        let written = writer.finish().expect("finish");
+        assert_eq!((written.channels, written.frames), (1, 8));
+        assert_eq!(
+            read_back(&path),
+            [0.5, -0.25, 0.125, 0.0, 0.0, 0.75, 0.75, 0.75]
+        );
+    }
+
+    #[test]
+    fn a_channel_the_input_lacks_is_refused_naming_how_many_it_has() {
+        assert_eq!(Pick::of(None, "Interface", 4).expect("none asked"), None);
+        let err = Pick::of(Some(3), "USB Mic", 2).unwrap_err().to_string();
+        assert!(
+            err.contains("--channel 3") && err.contains("USB Mic delivers 2 channels"),
+            "{err}"
+        );
+        assert_eq!(
+            Pick::of(Some(2), "USB Mic", 2).expect("its second"),
+            Some(Pick { channel: 1, of: 2 })
+        );
+    }
+
     /// `--seconds` ends the take at its frame, silence and losses included: input lost past
     /// the limit was never part of the take, and is not reported as written.
     #[test]
@@ -1518,7 +1645,7 @@ mod tests {
         let path = scratch("limit.flac");
         let mut writer = TakeWriter::create(&path, 48_000, 1, Depth::Sixteen).expect("create");
         let (spare, _) = mpsc::sync_channel::<Vec<f32>>(4);
-        let mut take = Take::new(Some(10));
+        let mut take = Take::new(Some(10), None);
         let block = |lost_before| Block {
             lost_before,
             samples: vec![0.5; 4],
@@ -1538,7 +1665,7 @@ mod tests {
         // A loss larger than the room left is reported as the silence written, not the loss.
         let path = scratch("limit-loss.flac");
         let mut writer = TakeWriter::create(&path, 48_000, 1, Depth::Sixteen).expect("create");
-        let mut take = Take::new(Some(10));
+        let mut take = Take::new(Some(10), None);
         take.add(&mut writer, block(0), &spare).expect("add");
         take.add(&mut writer, block(8), &spare).expect("add");
         assert!(take.full);
