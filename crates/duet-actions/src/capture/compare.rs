@@ -446,11 +446,15 @@ pub(super) fn reading_of<'a>(analysis: &'a Analysis, path: &Path) -> Result<&'a 
     })
 }
 
-/// The take's audio as the analysis heard it: one channel at `rate`, from its first frame.
+/// The take's audio as the analysis heard it: one channel at `rate`, from its first frame, read
+/// from the channels capture reads (`channels_of`).
 pub(super) fn take(path: &Path, rate: u32) -> Result<Vec<f32>> {
     let named = || path.display().to_string();
+    let channels = super::channels_of(path)?
+        .map(|choice| choice.read())
+        .unwrap_or_default();
     let mut source = FileSource::open(path)?;
-    let mut prepare = Prepare::new(rate);
+    let mut prepare = Prepare::reading(rate, &channels);
     let mut mono = Vec::new();
     let mut source_rate = 1;
     while let Some(chunk) = source.next_chunk().with_context(named)? {

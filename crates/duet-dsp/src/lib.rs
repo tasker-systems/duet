@@ -14,7 +14,9 @@
 //!
 //! - A source of audio yields [`Chunk`]s of interleaved samples at any rate and channel count.
 //! - [`Prepare`] downmixes to one channel and resamples to [`ANALYSIS_RATE`], so every stage
-//!   after it can assume both. Its output is [`Mono`].
+//!   after it can assume both. Its output is [`Mono`]. The channel is the mean of every input
+//!   channel, or of those [`choose_channels`] finds carry the take's sound, measured beforehand
+//!   by [`ChannelLevels`].
 //! - [`Performance`] (pitch tracking by [`PitchTrack`], onsets by [`Onsets`]) keeps every
 //!   settled pitch frame, as a [`PerformanceHead`] and [`FrameBlock`]s in absolute cents
 //!   ([`absolute_cents`]), beside its onsets: the performance of a melody take, before any
@@ -60,6 +62,7 @@
 #[cfg(feature = "basic-pitch")]
 mod basic_pitch;
 mod breathy;
+mod channels;
 mod disagree;
 mod error;
 mod event;
@@ -84,6 +87,10 @@ mod timing;
 #[cfg(feature = "basic-pitch")]
 pub use basic_pitch::{BasicPitch, BasicPitchRead, MODEL_SHA256};
 pub use breathy::{BREATHY_LEVEL_DB, BREATHY_STEP_CENTS, Breathy, breathe};
+pub use channels::{
+    Channel, ChannelChoice, ChannelLevel, ChannelLevels, FLOOR_PERCENTILE, LEVEL_BLOCK_SECS,
+    LEVEL_PERCENTILE, OVER_FLOOR_DB, Verdict, WITHIN_LOUDEST_DB, choose_channels,
+};
 pub use disagree::{
     Agreed, Disagreements, Found, Place, PlaceKind, Side, Stretch, disagreements, in_order, seams,
     sound_together,

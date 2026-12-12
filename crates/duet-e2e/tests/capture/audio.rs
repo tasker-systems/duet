@@ -12,17 +12,23 @@ pub const RATE: u32 = 22_050;
 
 /// Writes `samples` as a 16-bit mono WAV at [`RATE`].
 pub fn write_wav(path: &Path, samples: &[f32]) {
+    write_wav_channels(path, 1, samples);
+}
+
+/// Writes interleaved `samples` as a 16-bit WAV of `channels` channels at [`RATE`].
+pub fn write_wav_channels(path: &Path, channels: u16, samples: &[f32]) {
     let data_len = (samples.len() * 2) as u32;
+    let block_align = 2 * channels;
     let mut bytes = Vec::with_capacity(44 + data_len as usize);
     bytes.extend(b"RIFF");
     bytes.extend((36 + data_len).to_le_bytes());
     bytes.extend(b"WAVEfmt ");
     bytes.extend(16u32.to_le_bytes());
     bytes.extend(1u16.to_le_bytes()); // PCM
-    bytes.extend(1u16.to_le_bytes()); // mono
+    bytes.extend(channels.to_le_bytes());
     bytes.extend(RATE.to_le_bytes());
-    bytes.extend((RATE * 2).to_le_bytes());
-    bytes.extend(2u16.to_le_bytes());
+    bytes.extend((RATE * u32::from(block_align)).to_le_bytes());
+    bytes.extend(block_align.to_le_bytes());
     bytes.extend(16u16.to_le_bytes());
     bytes.extend(b"data");
     bytes.extend(data_len.to_le_bytes());

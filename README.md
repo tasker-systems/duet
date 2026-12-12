@@ -771,6 +771,7 @@ duet play songs/porch --port "IAC Driver"  # a song by its folder (or its song.d
 duet record idea.flac                           # from the default input, until Ctrl-C
 duet record idea.flac --seconds 30              # stop after 30 seconds
 duet record idea.flac --device scarlett         # an input by its name, or part of it
+duet record idea.flac --channel 2               # that input's channel 2 alone, as a mono take
 duet capture melody idea.flac                   # then capture it like any take
 duet record verse --song wayfaring-stranger     # in a project: to the song's click, placed by it
 duet record --calibrate                         # measure this input and output's offset, for --song
@@ -778,8 +779,8 @@ duet record --calibrate                         # measure this input and output'
 
 `duet record` keeps a take from the machine's microphone as a FLAC file, which `duet capture`
 reads like any other recording. FLAC is lossless: the take is the samples the device
-delivered, at its own rate and channels, stored at 24 bits from a float or 32-bit device and
-16 from a 16-bit one. Nothing is resampled, mixed or turned up. A 24-bit mono take is about 5 MB
+delivered, at its own rate and channels (or the one `--channel` names), stored at 24 bits from a
+float or 32-bit device and 16 from a 16-bit one. Nothing is resampled, mixed or turned up. A 24-bit mono take is about 5 MB
 a minute.
 
 - **The file must be new and named `.flac`.** A take never replaces a file; a path that exists,
@@ -787,6 +788,12 @@ a minute.
   opened.
 - **`--device <name>`** picks an input by its name, or a part only one input's name holds,
   ignoring case. A name that matches none lists the inputs there are.
+- **`--channel <n>`** records one channel of the input alone, counted from 1 as an interface
+  labels its inputs: the take is mono, that channel's samples as they came. An interface records
+  every input, so without it a voice on one input arrives as one channel of several (which
+  `duet capture` reads from the channels that carry sound, and says so). A channel the input
+  does not have is refused, with how many it has, before the file exists. With `--calibrate`,
+  it is the channel the ticks are listened for on, else the first.
 - **`--seconds <n>`** stops the take after that long. Without it, Ctrl-C stops it; either way
   the file is finished and kept.
 - **What it says on standard error.** The device, rate, channels and depth as it starts; the
@@ -883,6 +890,31 @@ options; everything about the timing that is left out is estimated and stated.
   pitched, not in lanes, and `--lane` is refused for one.
 - **`-o`, `--output <stem>`** is the output files' stem. Without it, the input's name without
   its extension, beside the input.
+
+**A take of several channels** is read from the channels that carry its sound, averaged, so a
+voice sung into one input of an interface that records every input is read at that input's
+level, as if recorded mono, never diluted by the silent ones. Before the analysis, capture reads
+the take once and measures each channel over 50 ms blocks: its *level* is the 95th percentile of
+their RMS, and the take's *noise floor* the 10th percentile of its quietest channel's, what an
+input reads with nothing sung into it. A channel carries sound when its level stands at least
+12 dB over the noise floor, and is read when that sound is within 10 dB of the loudest
+channel's; averaging a channel 10 dB down lowers the loudest by at most 3.7 dB, against 12 dB
+for a voice averaged with three silent inputs. When no channel carries sound, every channel is
+read, as before. Which channels were read, and why each other one was not, is stated on
+standard error as soon as they are measured, so a capture refused later still says it, and in
+the files with the other statements, each channel counted from 1 as an interface labels its
+inputs:
+
+```text
+channels: read 2 of 4, which carries the take's sound (-32.7 dBFS, over digital silence); not 1, 3 or 4, silent
+channels: read 1 and 2 of 2, averaged, each carrying sound within 10 dB of the loudest (1 at -20.0 dBFS, 50.0 dB over the take's noise floor; 2 at -24.5 dBFS, 45.5 dB over the take's noise floor)
+```
+
+A channel left out is named with why: `its sound N dB under the loudest`, `nothing 12 dB over
+the take's noise floor`, or `silent`. A mono take has nothing to choose and states nothing.
+The take's digest is still of every channel, so the take is the same take. `duet capture
+compare` hears the take from the same channels. To record one input alone in the first place,
+use `duet record --channel`.
 
 **Files written.** Three, and a melody's performance, all beside each other, and none ever
 overwrites a file that exists (the whole capture is refused before anything is written). Once
