@@ -37,14 +37,15 @@ runs:
       with:
         tool: cargo-nextest@0.9.151
     # duet play's cpal and midir build against ALSA on Linux, by the owner's decision.
-    # Exact versions from Ubuntu 24.04's archive (SC-IN-1). libasound2-dev is the
-    # noble-updates/-security build of 2026-12-02, and pkg-config noble's release build.
-    # Ubuntu lists only the newest build in noble-updates, so this step fails, loudly, once
-    # a newer one replaces 1.2.11-1ubuntu0.6 there. Then pin the new build, once it is at
-    # least 7 days old: `apt-cache policy libasound2-dev` on the runner names it.
+    # Unpinned, by the owner's decision, and recorded under SC-IN-1 in .conventions/status.toml.
+    # Ubuntu's noble-updates lists only its newest build, and libasound2-dev must equal the
+    # libasound2t64 the runner image already ships, so an exact pin broke CI on every ALSA
+    # security update and could not move until the new build was 7 days old. The packages
+    # come from the runner's own sources, signed by Ubuntu's archive key, and the last line
+    # prints what this run built against. release.yml#build-crates installs them the same way.
     - name: ALSA headers for duet play
       shell: bash
       run: |
         sudo apt-get update
-        sudo apt-get install -y --no-install-recommends \
-          libasound2-dev=1.2.11-1ubuntu0.6 pkg-config=1.8.1-2build1
+        sudo apt-get install -y --no-install-recommends libasound2-dev pkg-config
+        dpkg-query -W libasound2-dev libasound2t64 libasound2-data pkg-config
