@@ -27,6 +27,7 @@ use duet_schemas::journal::{
     Entry, EventInfo, Id, IndexLine, Indexed, MomentPlayed, Opens, Party, RelPath, SegmentStamp,
     SnapshotTaken, SongStatusSet, TakeAdded, TakeRef, VerdictGiven,
 };
+use duet_schemas::marks::{Asks, Mark, Move, NoteRef, ReadingRef, Record, Reply};
 use duet_schemas::part::CompedTake;
 use duet_schemas::project::{Defaults, Given, ProjectTake};
 use duet_schemas::snapshot::{Copied, FileDigest};
@@ -35,8 +36,8 @@ use duet_schemas::song::{
 };
 use duet_schemas::{
     AnyDocument, Document, ENVELOPE, ENVELOPE_INFO, EVENTS, Framing, From, IndexHead, Journal,
-    JournalHead, JournalIndex, KINDS, KindInfo, Notice, PartBody, Project, Snapshot, Song, Source,
-    Stream, Tool, Version, read_envelope, schema,
+    JournalHead, JournalIndex, KINDS, KindInfo, Marks, MarksHead, Notice, PartBody, Project,
+    Snapshot, Song, Source, Stream, Tool, Version, read_envelope, schema,
 };
 use serde_json::{Value, json};
 
@@ -524,6 +525,16 @@ fn check_stream_example(info: &KindInfo, version: Version, text: &str, relative:
         "journal-index" => JournalIndex::read(text)
             .and_then(|index| index.write())
             .unwrap_or_else(|e| panic!("{relative}: {e}")),
+        "marks" => {
+            let marks = Marks::read(text).unwrap_or_else(|e| panic!("{relative}: {e}"));
+            for kind in ["mark", "reply", "move"] {
+                assert!(
+                    marks.records().any(|r| r.kind() == kind),
+                    "{relative} has no {kind} line"
+                );
+            }
+            marks.write().unwrap_or_else(|e| panic!("{relative}: {e}"))
+        }
         other => panic!("no stream reader is named for {other}"),
     };
     let schema = committed_schema(info.name, version);
@@ -592,6 +603,9 @@ fn example_stream(name: &str) -> String {
     }
     if name == "journal-index" {
         return example_index();
+    }
+    if name == "marks" {
+        return example_marks();
     }
     assert_eq!(name, "performance", "no example is defined for {name}");
     let mut head = PerformanceHead::new(22_050, 256, 512);
@@ -709,6 +723,35 @@ fn example_journal() -> String {
             entry.cause = Some(id(7));
         }
         text.push_str(&entry.line().unwrap());
+    }
+    text
+}
+
+/// A marks stream's example: a mark with every optional field, one with none, a reply and a move.
+fn example_marks() -> String {
+    let head = MarksHead::new("wayfaring", EXAMPLE_DIGEST.parse().unwrap());
+    let mut text = Marks::head_line(&Tool::new("duet", "0.4.0"), &head).unwrap();
+    let at = |n: u8| At::from_unix_ms(1_795_446_245_000 + 1000 * u64::from(n));
+    let mut asked = Mark::new(id(1), at(1), "claude", 8.8, 9.45);
+    asked.reading = Some(ReadingRef::new("hmm", DocDigest(0x0123_4567_89ab_cdef)));
+    asked.note = Some(NoteRef::new("hmm", 328_876, 54));
+    asked.said = Some("the HMM hears only a scoop here; is it a C3?".into());
+    let mut asks = Asks::default();
+    asks.to = Some(Party::Owner);
+    asks.options = vec!["a C3".into(), "a scoop".into()];
+    asks.clips = vec!["wayfaring@8.80-9.45".into()];
+    asked.asks = Some(asks);
+    let plain = Mark::new(id(2), at(2), "owner", 12.0, 12.5);
+    let mut moved = Move::new(id(4), at(4), "owner", id(1), 8.7, 9.45);
+    moved.said = Some("the scoop starts earlier".into());
+    let records: [Record; 4] = [
+        asked.into(),
+        plain.into(),
+        Reply::new(id(3), at(3), "owner", id(1), "a C3, sung low").into(),
+        moved.into(),
+    ];
+    for record in records {
+        text.push_str(&record.line().unwrap());
     }
     text
 }

@@ -2024,3 +2024,86 @@ fn a_takes_gaps_round_trip_exactly_through_json() {
     assert!(doc.body.gaps.is_empty());
     assert_eq!(doc.write().unwrap(), without);
 }
+
+// --- A take's marks stream ---
+
+/// A marks stream as duet writes one: a mark with every optional field, a plain mark, a reply,
+/// and a move, each line compact JSON.
+fn marks_stream() -> String {
+    use duet_schemas::journal::{At, DocDigest, Party};
+    use duet_schemas::marks::{Asks, Mark, Move, NoteRef, ReadingRef, Record, Reply};
+    use duet_schemas::{Marks, MarksHead};
+    let digest = "sha256:9f2c41d07b3e8a65c1f0d92e4b7a3c58e06d1f9a2b4c7e8d3f5a6b0c9d1e2f34";
+    let head = MarksHead::new("wayfaring", digest.parse().unwrap());
+    let mut text = Marks::head_line(&Tool::new("duet", "0.4.0"), &head).unwrap();
+    let id = |n: u8| Id::from_parts(1_795_446_245_000 + u64::from(n), [n; 10]);
+    let at = |n: u8| At::from_unix_ms(1_795_446_245_000 + 1000 * u64::from(n));
+    let mut mark = Mark::new(id(1), at(1), "claude", 8.8, 9.450_000_000_000_001);
+    mark.reading = Some(ReadingRef::new("hmm", DocDigest(0x0123_4567_89ab_cdef)));
+    mark.note = Some(NoteRef::new("hmm", 328_876, 54));
+    mark.said = Some("a \"scoop\" — or a C3?\nsaid twice".into());
+    let mut asks = Asks::default();
+    asks.to = Some(Party::Owner);
+    asks.options = vec!["a C3".into()];
+    mark.asks = Some(asks);
+    let mut moved = Move::new(id(4), at(4), "owner", id(1), 0.1 + 0.2, 9.45);
+    moved.said = Some("earlier".into());
+    let records: [Record; 4] = [
+        mark.into(),
+        Mark::new(id(2), at(2), "duet", 0.0, 1e-3).into(),
+        Reply::new(id(3), at(3), "owner", id(1), "a C3").into(),
+        moved.into(),
+    ];
+    for record in records {
+        text.push_str(&record.line().unwrap());
+    }
+    text
+}
+
+#[test]
+fn a_marks_stream_round_trips_byte_for_byte_keeping_a_line_of_an_unknown_kind() {
+    use duet_schemas::Marks;
+    use duet_schemas::marks::Body;
+    let mut text = marks_stream();
+    // A later duet's kind, appended between two this build reads: kept as it is, not read.
+    let unknown = r#"{"kind":"proposal","id":"01a208ef-8690-7101-8101-010101010101","by":"claude","change":{"key":55},"x":1.50}"#;
+    let at = text.match_indices('\n').nth(2).unwrap().0 + 1;
+    text.insert_str(at, &format!("{unknown}\n"));
+
+    let read = Marks::read(&text).unwrap();
+    assert_eq!(read.lines.len(), 5);
+    assert_eq!(read.lines[2].body, Body::Skipped("proposal".into()));
+    assert_eq!(read.lines[2].text, unknown, "kept verbatim");
+    assert_eq!(read.records().count(), 4);
+    assert_eq!(
+        read.write().unwrap(),
+        text,
+        "read and written back, byte for byte"
+    );
+
+    // Every number reads back to its bits.
+    let mark = read.marks().next().unwrap();
+    assert_eq!(mark.to.to_bits(), 9.450_000_000_000_001_f64.to_bits());
+    assert_eq!(
+        mark.said.as_deref(),
+        Some("a \"scoop\" — or a C3?\nsaid twice")
+    );
+}
+
+#[test]
+fn a_marks_stream_refuses_an_unknown_field_by_name_and_keeps_a_torn_line_apart() {
+    use duet_schemas::Marks;
+    let text = marks_stream();
+    let added = text.replacen(r#""by":"duet","#, r#""by":"duet","colour":"red","#, 1);
+    let err = Marks::read(&added).unwrap_err().to_string();
+    assert!(err.contains("line 3") && err.contains("colour"), "{err}");
+
+    let torn = format!("{text}{{\"kind\":\"reply\",\"id\":\"01a2");
+    let read = Marks::read(&torn).unwrap();
+    assert_eq!(read.lines.len(), 4);
+    assert_eq!(
+        read.torn.as_deref(),
+        Some("{\"kind\":\"reply\",\"id\":\"01a2")
+    );
+    assert_eq!(read.write().unwrap(), text, "a torn line was never a line");
+}

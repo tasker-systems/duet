@@ -50,9 +50,10 @@
 //! [`FrameBlock`](duet_dsp::FrameBlock)s, and a project's journal ([`journal`]): `journal-index`
 //! 1.0, the index over its segments, and `journal` 1.0, one segment, a stream of entries, each
 //! one event; `project` 1.0 ([`Project`]), a project's document, `.duet/project.duet`; and
-//! `song` 1.0 ([`Song`]), a song and its composition, `songs/<song>/song.duet`; and `snapshot`
+//! `song` 1.0 ([`Song`]), a song and its composition, `songs/<song>/song.duet`; `snapshot`
 //! 1.0 ([`Snapshot`]), what one of a song's snapshots holds,
-//! `songs/<song>/snapshots/<snapshot>/snapshot.duet`.
+//! `songs/<song>/snapshots/<snapshot>/snapshot.duet`; and `marks` 1.0 ([`marks`]), a stream of a
+//! take's marks, replies and moves, beside the take.
 //! [`AnyDocument`] reads a `.duet` of any document kind by its envelope.
 //!
 //! **The journal's events version on their own** ([`EVENTS`]), each schema committed under
@@ -82,6 +83,7 @@ mod error;
 mod frame;
 pub mod journal;
 mod kind;
+pub mod marks;
 pub mod part;
 mod performance;
 pub mod project;
@@ -98,6 +100,7 @@ pub use journal::{
     EVENTS, EventInfo, EventKind, IndexHead, Journal, JournalHead, JournalIndex, event_kind,
 };
 pub use kind::{Kind, StreamKind};
+pub use marks::{Marks, MarksHead};
 pub use part::{PartBody, Source};
 pub use project::Project;
 pub use registry::{AnyDocument, ENVELOPE_INFO, Framing, KINDS, KindInfo, kind};
