@@ -88,12 +88,13 @@ jobs:
         with:
           toolchain: stable
       # duet-play's cpal and midir build against ALSA on Linux, and verify-packaging compiles
-      # them. The same pins as ci.yml's step of this name (SC-IN-1); move both together.
+      # them. Installed unpinned, as .github/actions/setup-rust does and for its reasons
+      # (SC-IN-1 in .conventions/status.toml); the last line prints what the release built against.
       - name: ALSA headers for duet play
         run: |
           sudo apt-get update
-          sudo apt-get install -y --no-install-recommends \
-            libasound2-dev=1.2.11-1ubuntu0.3 pkg-config=1.8.1-2build1
+          sudo apt-get install -y --no-install-recommends libasound2-dev pkg-config
+          dpkg-query -W libasound2-dev libasound2t64 libasound2-data pkg-config
       # Pinned, and at least 7 days old when pinned (SC-IN-1): 0.51.0 was published 2026-10-03.
       # cargo-semver-checks reads rustdoc's JSON, whose format moves with the toolchain, so a new
       # stable it cannot read refuses the release until this pin moves.
